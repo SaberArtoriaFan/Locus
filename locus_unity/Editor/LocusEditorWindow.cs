@@ -33,11 +33,21 @@ namespace Locus
         private const int MaxConsoleEntriesToSend = 200;
         private const int MaxConsoleCharsToSend = 60000;
         private const string ConsoleSendButtonName = "locus-console-send-button";
+        private const string LocusMenuRootPath = "Window/Locus";
+        private const string LocusWindowMenuPath = LocusMenuRootPath + "/Locas Window";
+        private const string LocusEnabledMenuPath = LocusMenuRootPath + "/Enabled";
+        private const string LocusEnabledEditorPrefsKey = "Locus.Enabled";
+        private const string LocusDisabledDefineSymbol = "LOCUS_EDITOR_DISABLED";
         private const string CloseReasonWindowClosed = "windowClosed";
         private const string CloseReasonEditorQuit = "editorQuit";
         private const string CloseReasonDomainReload = "domainReload";
 
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly MethodInfo MenuAddMenuItemMethod = typeof(Menu).GetMethod("AddMenuItem", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly MethodInfo MenuRemoveMenuItemMethod = typeof(Menu).GetMethod("RemoveMenuItem", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly MethodInfo MenuItemExistsMethod = typeof(Menu).GetMethod("MenuItemExists", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly MethodInfo MenuAddMenuChangedMethod = typeof(Menu).GetMethod("add_menuChanged", BindingFlags.Static | BindingFlags.NonPublic);
+        private static readonly MethodInfo MenuRemoveMenuChangedMethod = typeof(Menu).GetMethod("remove_menuChanged", BindingFlags.Static | BindingFlags.NonPublic);
         private static Texture2D _titleIcon;
         private static bool _lifecycleHooksRegistered;
         private static bool _assemblyReloadInProgress;
@@ -45,6 +55,7 @@ namespace Locus
         private static double _nextConsoleToolbarProbeAt;
         private static Type _consoleWindowType;
         private static string _consoleSendButtonToken = "";
+        private static bool _isRefreshingLocusMenus;
 
         private double _nextSyncAt;
         private double _resizeBoostUntil;
@@ -118,8 +129,14 @@ namespace Locus
         private static void InitializeConsoleIntegration()
         {
             _consoleSendButtonToken = Guid.NewGuid().ToString("N");
+            Menu.SetChecked(LocusEnabledMenuPath, IsLocusEnabled());
             EditorApplication.update -= EnsureConsoleToolbarButtons;
             EditorApplication.update += EnsureConsoleToolbarButtons;
+        }
+
+        private static bool IsLocusEnabled()
+        {
+            return EditorPrefs.GetBool(LocusEnabledEditorPrefsKey, true);
         }
 
         private sealed class LocusDesktopInstall
@@ -136,15 +153,60 @@ namespace Locus
             }
         }
 
-        [MenuItem("Window/Locus")]
+        private static void SetLocusDisabledDefineSymbol(bool isDisabled)
+        {
+#pragma warning disable CS0618
+            BuildTargetGroup group = EditorUserBuildSettings.selectedBuildTargetGroup;
+            string defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(group);
+#pragma warning restore CS0618
+            List<string> defineList = new List<string>(defines.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+            bool contains = defineList.Contains(LocusDisabledDefineSymbol);
+            if (isDisabled == contains)
+                return;
+
+            if (isDisabled)
+                defineList.Add(LocusDisabledDefineSymbol);
+            else
+                defineList.Remove(LocusDisabledDefineSymbol);
+
+            string updatedDefines = string.Join(";", defineList.ToArray());
+#pragma warning disable CS0618
+            PlayerSettings.SetScriptingDefineSymbolsForGroup(group, updatedDefines);
+#pragma warning restore CS0618
+        }
+
+        [MenuItem(LocusWindowMenuPath, true)]
+        private static bool ValidateOpenWindow()
+        {
+            return IsLocusEnabled();
+        }
+
+        [MenuItem(LocusWindowMenuPath, false, 1)]
         public static void OpenWindow()
         {
+            if (!IsLocusEnabled())
+                return;
+
             LocusEditorWindow window = GetWindow<LocusEditorWindow>();
             window.titleContent = CreateTitleContent();
             window.minSize = new Vector2(360f, 420f);
             window.Show();
         }
 
+        [MenuItem(LocusEnabledMenuPath, false, 0)]
+        private static void ToggleLocusEnabled()
+        {
+            bool isEnabled = !IsLocusEnabled();
+            EditorPrefs.SetBool(LocusEnabledEditorPrefsKey, isEnabled);
+            Menu.SetChecked(LocusEnabledMenuPath, isEnabled);
+            if (!isEnabled)
+                CloseAllLocusWindows();
+            SetLocusDisabledDefineSymbol(!isEnabled);
+            _nextConsoleToolbarProbeAt = 0d;
+            EnsureConsoleToolbarButtons();
+        }
+
+#if !LOCUS_EDITOR_DISABLED
         [MenuItem("Assets/Send to Locus", false, 0)]
         private static void SendSelectedAssetsToLocusMenu()
         {
@@ -154,7 +216,7 @@ namespace Locus
         [MenuItem("Assets/Send to Locus", true)]
         private static bool ValidateSendSelectedAssetsToLocusMenu()
         {
-            return BuildSelectedAssetRefs().Length > 0;
+            return IsLocusEnabled() && BuildSelectedAssetRefs().Length > 0;
         }
 
         [MenuItem("GameObject/Send to Locus", false, 0)]
@@ -166,11 +228,26 @@ namespace Locus
         [MenuItem("GameObject/Send to Locus", true)]
         private static bool ValidateSendSelectedGameObjectsToLocusMenu()
         {
-            return BuildSelectedAssetRefs().Length > 0;
+            return IsLocusEnabled() && BuildSelectedAssetRefs().Length > 0;
+        }
+#endif
+
+        private static void CloseAllLocusWindows()
+        {
+            LocusEditorWindow[] windows = Resources.FindObjectsOfTypeAll<LocusEditorWindow>();
+            for (int i = 0; i < windows.Length; i++)
+            {
+                LocusEditorWindow window = windows[i];
+                if (window != null)
+                    window.Close();
+            }
         }
 
         private static void SendSelectedRefsToLocus()
         {
+            if (!IsLocusEnabled())
+                return;
+
             DroppedAssetRef[] assetRefs = BuildSelectedAssetRefs();
             if (assetRefs.Length == 0)
                 return;
@@ -196,6 +273,11 @@ namespace Locus
 
         private static void SendConsoleToLocus()
         {
+            if (!IsLocusEnabled())
+            {
+                return;
+            }
+
             ConsoleTextEntry[] consoleEntries = BuildConsoleTextEntries();
             if (consoleEntries.Length == 0)
             {
@@ -236,6 +318,7 @@ namespace Locus
             if (consoleWindowType == null)
                 return;
 
+            bool isVisible = IsLocusEnabled();
             UnityEngine.Object[] windows = Resources.FindObjectsOfTypeAll(consoleWindowType);
             if (windows == null || windows.Length == 0)
                 return;
@@ -246,7 +329,10 @@ namespace Locus
                 if (window == null || window.rootVisualElement == null)
                     continue;
 
-                AddConsoleSendButton(window.rootVisualElement);
+                if (isVisible)
+                    AddConsoleSendButton(window.rootVisualElement);
+                else
+                    RemoveConsoleSendButton(window.rootVisualElement);
             }
         }
 
@@ -259,8 +345,21 @@ namespace Locus
             return _consoleWindowType;
         }
 
+        private static void RemoveConsoleSendButton(VisualElement root)
+        {
+            Button existing = root.Q<Button>(ConsoleSendButtonName);
+            if (existing != null)
+                existing.RemoveFromHierarchy();
+        }
+
         private static void AddConsoleSendButton(VisualElement root)
         {
+            if (!IsLocusEnabled())
+            {
+                RemoveConsoleSendButton(root);
+                return;
+            }
+
             Button existing = root.Q<Button>(ConsoleSendButtonName);
             if (existing != null)
             {
@@ -750,6 +849,12 @@ namespace Locus
 
         private void OnEnable()
         {
+            if (!IsLocusEnabled())
+            {
+                Close();
+                return;
+            }
+
             EnsureLifecycleHooks();
             titleContent = CreateTitleContent();
             minSize = new Vector2(360f, 420f);
