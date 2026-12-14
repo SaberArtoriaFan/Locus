@@ -68,6 +68,8 @@ const effortLabels: Record<EffortLevel, string> = {
   high: "High",
   xhigh: "XHigh",
   max: "Max",
+  ultra: "Ultra",
+  persistent: "Persistent",
 };
 
 /** Models the delegating agent may choose for this sub-agent, default first. */

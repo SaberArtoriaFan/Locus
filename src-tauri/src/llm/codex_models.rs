@@ -106,6 +106,10 @@ struct CodexRemoteModel {
     #[serde(default)]
     supported_reasoning_levels: Vec<CodexReasoningLevel>,
     #[serde(default)]
+    multi_agent_reasoning_effort: Option<String>,
+    #[serde(default)]
+    supports_reasoning_effort_updates: Option<bool>,
+    #[serde(default)]
     additional_speed_tiers: Vec<String>,
     #[serde(default)]
     service_tiers: Vec<CodexServiceTier>,
@@ -213,6 +217,10 @@ struct CodexServiceTier {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CodexModelsCache {
+    // Older caches discarded Ultra's recommended effort. Re-fetch without
+    // their ETag once, keeping the previous catalog available offline.
+    #[serde(default)]
+    schema_version: u32,
     fetched_at_ms: i64,
     etag: Option<String>,
     client_version: String,
@@ -288,7 +296,7 @@ async fn list_models_with_version(
         // ETags belong to the version that produced the catalog.
         let matching_cache = stale_cache
             .as_ref()
-            .filter(|cache| cache.client_version == candidate);
+            .filter(|cache| cache.schema_version == 1 && cache.client_version == candidate);
         let stale_etag = matching_cache.and_then(|cache| cache.etag.as_deref());
         let outcome =
             fetch_remote_models(access_token, account_id, base_url, stale_etag, &candidate).await;
@@ -477,6 +485,66 @@ pub fn resolve_context_limits(
     })
 }
 
+pub(super) struct CodexReasoning {
+    pub effort: Option<&'static str>,
+    pub updates: bool,
+}
+
+pub(crate) fn supports_ultra(model: &str) -> bool {
+    request_reasoning(model, Some("ultra")).effort.is_some()
+}
+
+pub(super) fn request_reasoning(model: &str, level: Option<&str>) -> CodexReasoning {
+    #[cfg(not(test))]
+    let cache = crate::commands::persistent_config_dir().ok().and_then(|dir| load_cache(&dir));
+    #[cfg(test)]
+    let cache = None;
+    resolve_reasoning(cache.as_ref(), model, level)
+}
+
+fn resolve_reasoning(
+    cache: Option<&CodexModelsCache>,
+    model: &str,
+    level: Option<&str>,
+) -> CodexReasoning {
+    let key = normalize_model_key(model);
+    let remote = cache.and_then(|catalog| {
+        catalog.models.iter().find(|m| m.slug.eq_ignore_ascii_case(&key))
+    });
+    let updates = remote.and_then(|m| m.supports_reasoning_effort_updates)
+        .unwrap_or_else(|| super::codex::default_reasoning_updates(model));
+    let Some(level) = level else {
+        return CodexReasoning { effort: None, updates };
+    };
+    let requested = level.trim().to_ascii_lowercase();
+    let advertised = remote.filter(|m| !m.supported_reasoning_levels.is_empty());
+    let supports = |value: &str| match advertised {
+        Some(m) => m.supported_reasoning_levels.iter().any(|l| l.effort.trim() == value),
+        None if key == "gpt-6.3-astra" => matches!(
+            value, "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent"
+        ),
+        None => super::openai_reasoning::reasoning_effort_for_model(model, Some(value)).is_some(),
+    };
+    // Ultra and Persistent are Codex presets, never literal Responses efforts.
+    const ORDINARY: &[&str] = &["max", "xhigh", "high", "medium", "low", "minimal", "none"];
+    let effort = match requested.as_str() {
+        "persistent" if supports("persistent") => Some("disabled"),
+        "ultra" if supports("ultra") => {
+            let recommended = remote.and_then(|m| m.multi_agent_reasoning_effort.as_deref())
+                .or_else(|| {
+                    let legacy = cache.is_none_or(|c| c.schema_version == 0) || remote.is_none();
+                    (legacy && key == "gpt-6.3-astra").then_some("xhigh")
+                });
+            ORDINARY.iter().copied()
+                .find(|&e| Some(e) == recommended && supports(e))
+                .or_else(|| ORDINARY.iter().copied().find(|&e| supports(e)))
+                .or(Some("medium"))
+        }
+        other => ORDINARY.iter().copied().find(|&e| e == other && supports(e)),
+    };
+    CodexReasoning { effort, updates }
+}
+
 fn normalize_model_key(model: &str) -> String {
     let trimmed = model.trim();
     let trimmed = trimmed.strip_prefix("openai/").unwrap_or(trimmed);
@@ -574,7 +642,7 @@ fn cache_path(cache_dir: &Path) -> PathBuf {
 
 fn load_fresh_cache(cache_dir: &Path, client_version: &str) -> Option<CodexModelsCache> {
     let cache = load_cache(cache_dir)?;
-    if cache.client_version != client_version {
+    if cache.schema_version != 1 || cache.client_version != client_version {
         return None;
     }
     if now_ms().saturating_sub(cache.fetched_at_ms) > MODEL_CACHE_TTL_MS {
@@ -596,6 +664,7 @@ fn persist_cache(
     client_version: &str,
 ) -> Result<(), String> {
     let cache = CodexModelsCache {
+        schema_version: 1,
         fetched_at_ms: now_ms(),
         etag,
         client_version: client_version.to_string(),
@@ -625,8 +694,9 @@ mod refresh_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        cached_context_limits, codex_models_endpoint, persist_cache, remote_models_to_available,
-        resolve_context_limits, CodexReasoningLevel, CodexRemoteModel, CodexServiceTier,
+        cached_context_limits, codex_models_endpoint, load_cache, persist_cache,
+        remote_models_to_available, resolve_context_limits, resolve_reasoning, CodexModelsCache,
+        CodexReasoningLevel, CodexRemoteModel, CodexServiceTier,
         CODEX_CLIENT_VERSION,
     };
 
@@ -637,6 +707,8 @@ mod tests {
             visibility: Some(visibility.to_string()),
             priority: Some(priority),
             default_reasoning_level: Some("medium".to_string()),
+            multi_agent_reasoning_effort: None,
+            supports_reasoning_effort_updates: None,
             supported_reasoning_levels: vec![
                 CodexReasoningLevel {
                     effort: "low".to_string(),
@@ -652,6 +724,31 @@ mod tests {
             auto_compact_token_limit: None,
             effective_context_window_percent: 95,
         }
+    }
+
+    #[test]
+    fn codex_presets_follow_the_cached_catalog() {
+        let mut model = remote("gpt-future", 1, "list");
+        model.multi_agent_reasoning_effort = Some("medium".into());
+        model.supports_reasoning_effort_updates = Some(true);
+        for level in ["max", "ultra", "persistent"] {
+            model.supported_reasoning_levels.push(CodexReasoningLevel { effort: level.into() });
+        }
+        let dir = tempfile::tempdir().unwrap();
+        persist_cache(dir.path(), &[model], None, CODEX_CLIENT_VERSION).unwrap();
+        let mut cache = load_cache(dir.path()).unwrap();
+        let resolve = |c: &CodexModelsCache, level| {
+            resolve_reasoning(Some(c), "openai/gpt-future", Some(level))
+        };
+        assert!(resolve(&cache, "ultra").updates);
+        assert_eq!(resolve(&cache, "ultra").effort, Some("medium"));
+        assert_eq!(resolve(&cache, "persistent").effort, Some("disabled"));
+        assert_eq!(resolve(&cache, "high").effort, None);
+        cache.models[0].multi_agent_reasoning_effort = Some("high".into());
+        assert_eq!(resolve(&cache, "ultra").effort, Some("max"));
+        cache.models[0].supported_reasoning_levels.truncate(2);
+        assert_eq!(resolve(&cache, "ultra").effort, None);
+        assert_eq!(resolve(&cache, "persistent").effort, None);
     }
 
     #[test]

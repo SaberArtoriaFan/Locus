@@ -73,6 +73,17 @@ describe("resolveNewSessionModel", () => {
 });
 
 describe("clampEffortToLevels", () => {
+  it.each(["ultra", "persistent"] as const)("restores the remembered %s preset", (effort) => {
+    const remembered = snapshot({ agentId: "unity", modelId: "m-a", effort });
+    expect(resolveNewSessionModel({ models, agentId: "unity", snapshot: remembered }))
+      .toEqual({ modelId: "m-a", effort });
+  });
+
+  it("never opts into another preset as a fallback", () => {
+    expect(clampEffortToLevels(["low", "max", "ultra"], "persistent")).toBe("max");
+    expect(clampEffortToLevels(["high", "persistent"], "ultra")).toBe("high");
+  });
+
   it("keeps supported levels and passes through when a model has no effort control", () => {
     expect(clampEffortToLevels(["none", "low", "high", "xhigh"], "xhigh")).toBe("xhigh");
     expect(clampEffortToLevels([], "xhigh")).toBe("xhigh");

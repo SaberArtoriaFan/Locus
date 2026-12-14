@@ -18,7 +18,9 @@ use crate::workspace_service::{ProjectRegistry, WorkspaceRef};
 const MEMORY_FILE: &str = "workspace_selections.json";
 const MAIN_MODEL_MIGRATION_MARKER: &str = ".main_model_selection_migrated";
 const MAX_REMEMBERED_WORKSPACES: usize = 256;
-const EFFORT_LEVELS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+pub(super) const EFFORT_LEVELS: &[&str] = &[
+    "none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent",
+];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -358,6 +360,14 @@ pub async fn save_workspace_selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_presets_round_trip_without_accepting_wire_values() {
+        for level in ["ultra", "persistent"] {
+            assert_eq!(normalize_effort(level).as_deref(), Some(level));
+        }
+        assert_eq!(normalize_effort("disabled"), None);
+    }
 
     fn patch(
         agent: Option<&str>,

@@ -9,7 +9,9 @@ import type { WorkspaceSelectionSnapshot } from "../services/selectionMemory";
  */
 export type NewSessionAgentMode = "remember" | "workspace" | "fixed";
 
-const EFFORT_LEVELS: readonly EffortLevel[] = ["none", "low", "medium", "high", "xhigh", "max"];
+const STANDARD_EFFORTS: readonly EffortLevel[] = ["none", "low", "medium", "high", "xhigh", "max"];
+
+const EFFORT_LEVELS: readonly EffortLevel[] = [...STANDARD_EFFORTS, "ultra", "persistent"];
 
 export function isEffortLevel(value: unknown): value is EffortLevel {
   return typeof value === "string" && (EFFORT_LEVELS as readonly string[]).includes(value);
@@ -23,7 +25,8 @@ export function isEffortLevel(value: unknown): value is EffortLevel {
 export function clampEffortToLevels(levels: readonly EffortLevel[], level: EffortLevel): EffortLevel {
   if (levels.length === 0 || levels.includes(level)) return level;
   const rank = EFFORT_LEVELS.indexOf(level);
-  const supported = EFFORT_LEVELS.filter((candidate) => levels.includes(candidate));
+  // A fallback must never opt a user into delegation or persistent execution.
+  const supported = STANDARD_EFFORTS.filter((candidate) => levels.includes(candidate));
   const below = supported.filter((candidate) => EFFORT_LEVELS.indexOf(candidate) < rank);
   if (below.length > 0) return below[below.length - 1]!;
   return supported[0] ?? levels[0]!;

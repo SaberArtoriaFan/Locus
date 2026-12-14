@@ -6,7 +6,12 @@ use serde_json::{json, Value};
 pub(super) const METADATA_KEY: &str = "codex_reasoning";
 
 fn effort(value: &Value) -> Option<&'static str> {
-    super::super::openai_reasoning::reasoning_effort_for_model("gpt-6-astra", value.as_str())
+    match value.as_str()? {
+        "disabled" => Some("disabled"),
+        "minimal" => Some("minimal"),
+        "none" => Some("none"),
+        level => super::super::openai_reasoning::reasoning_effort_for_model("gpt-6-astra", Some(level)),
+    }
 }
 
 fn update(level: &str) -> Value {
@@ -28,9 +33,9 @@ fn insert_update(input: &mut Vec<Value>, position: usize, level: &str) -> usize 
     start
 }
 
-pub(super) fn replay_update(input: &mut Vec<Value>, metadata: Option<&Value>) {
+pub(super) fn replay_update(input: &mut Vec<Value>, model: &str, metadata: Option<&Value>) {
     let Some(metadata) = metadata else { return };
-    if !supports_reasoning_updates(metadata["model"].as_str().unwrap_or_default()) {
+    if metadata["model"].as_str() != Some(model) {
         return;
     }
     let state = &metadata[METADATA_KEY];

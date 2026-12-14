@@ -55,6 +55,32 @@ fn updates(body: &Value) -> Vec<&Value> {
 }
 
 #[test]
+fn codex_presets_map_on_requests_compaction_and_continuation() {
+    let model = "gpt-6.3-astra";
+    let mut history = vec![message("u", "user", "start")];
+    let mut metadata = HashMap::new();
+    let request = |level, h: &[ChatMessage], m: &HashMap<String, Value>| {
+        build_request_body(model, "", h, &[], Some(level), Some("s"), Some(m), CodexStreamOptions::default())
+    };
+    for (level, expected) in [("high", "high"), ("ultra", "xhigh"), ("persistent", "disabled")] {
+        assert_eq!(request(level, &history, &metadata)["reasoning"]["effort"], expected);
+        let compact = build_compact_request_body(model, "", &history, &[], Some(level), false, None, None);
+        assert_eq!(compact["reasoning"]["effort"], expected);
+    }
+    let first = request("ultra", &history, &metadata);
+    complete(&first, &mut history, &mut metadata, "a");
+    history.push(message("u2", "user", "continue"));
+    let next = request("persistent", &history, &metadata);
+    assert_eq!(next["reasoning"]["effort"], "xhigh");
+    assert_eq!(updates(&next), vec![&update("disabled")]);
+    complete(&next, &mut history, &mut metadata, "a2");
+    history.push(message("u3", "user", "finish"));
+    let last = request("max", &history, &metadata);
+    assert_eq!(updates(&last), vec![&update("disabled"), &update("max")]);
+    assert!(updates(&body("high", &history, &metadata)).is_empty());
+}
+
+#[test]
 fn effort_switches_preserve_wire_prefix_signature_and_websocket_delta() {
     let mut history = vec![message("u1", "user", "start")];
     let mut metadata = HashMap::new();

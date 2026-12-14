@@ -190,7 +190,7 @@ fn native_web_streamed_calls_and_rebuilt_history_keep_the_namespace() {
     let mut result = message("tool", "tool", "native page content with turn0view0");
     result.tool_call_id = Some("call_web".into());
     let history = [message("user", "user", "Read the page"), assistant, result];
-    let rebuilt = build_input_with_reasoning_updates(&history, None, false);
+    let rebuilt = build_input_with_reasoning_updates(&history, None, None);
     let call = rebuilt
         .iter()
         .find(|item| item["type"] == "function_call")
@@ -209,7 +209,7 @@ fn native_web_streamed_calls_and_rebuilt_history_keep_the_namespace() {
         &json!({}),
     );
     let metadata = std::collections::HashMap::from([("assistant".into(), metadata)]);
-    let replayed = build_input_with_reasoning_updates(&history, Some(&metadata), false);
+    let replayed = build_input_with_reasoning_updates(&history, Some(&metadata), None);
     assert_eq!(
         replayed
             .iter()

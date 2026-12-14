@@ -1593,6 +1593,8 @@
   "thinking.level.medium": "Balanced thinking",
   "thinking.level.high": "Deep reasoning",
   "thinking.level.xhigh": "Maximum reasoning",
+  "thinking.level.ultra": "Use the model’s recommended reasoning effort with automatic task delegation",
+  "thinking.level.persistent": "Keep working on long-running tasks",
   "thinking.level.max": "Maximum reasoning",
   "todo.title": "Task list",
   "todo.modeCurrent": "Current Round",

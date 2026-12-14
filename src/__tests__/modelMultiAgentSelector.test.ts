@@ -4,6 +4,48 @@ import { describe, expect, it, vi } from "vitest";
 import ModelEffortSelector from "../components/ModelEffortSelector.vue";
 
 describe("model multi agent selection", () => {
+  it("shows both presets and restores the manual toggle when leaving Ultra", async () => {
+    const effort = ref<"ultra" | "persistent">("ultra");
+    const manual = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const app = createApp(defineComponent({
+      setup: () => () => h(ModelEffortSelector, {
+        models: [{ id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra", provider: "openai_codex" }],
+        selectedId: "openai/gpt-6.3-astra",
+        effort: effort.value,
+        efforts: ["ultra", "persistent"],
+        effortSupported: true,
+        multiAgentEnabled: false,
+        onSelectMultiAgent: manual,
+        onSelectEffort: (value) => { if (value === "persistent") effort.value = value; },
+      }),
+    }));
+    app.mount(host);
+    try {
+      const open = async () => {
+        host.querySelector<HTMLButtonElement>(".model-effort-trigger")!.click();
+        await nextTick();
+        return document.body.querySelector<HTMLButtonElement>(".model-effort-multi-agent")!;
+      };
+      const automatic = await open();
+      expect(automatic.disabled).toBe(true);
+      expect(automatic.getAttribute("aria-pressed")).toBe("true");
+      const options = [...document.body.querySelectorAll<HTMLButtonElement>(".model-effort-effort-panel button")];
+      expect(options.map((b) => b.textContent?.trim())).toEqual(["Ultra", "Persistent", "Multi-Agent"]);
+      options[1]!.click();
+      await nextTick();
+      expect(effort.value).toBe("persistent");
+      const restored = await open();
+      expect(restored.disabled).toBe(false);
+      expect(restored.getAttribute("aria-pressed")).toBe("false");
+      expect(manual).not.toHaveBeenCalled();
+    } finally {
+      app.unmount();
+      host.remove();
+    }
+  });
+
   it.each([true, false])("toggles independently and remains available with effortSupported=%s", async (effortSupported) => {
     const enabled = ref(false);
     const effort = ref<"high" | "max">("high");

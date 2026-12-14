@@ -1,5 +1,5 @@
 use super::citations::CitationCollector;
-use super::openai_reasoning::{apply_reasoning_effort, apply_text_verbosity_default};
+use super::openai_reasoning::apply_text_verbosity_default;
 use super::openrouter::LlmResponse;
 use super::utf8_stream::Utf8StreamDecoder;
 use super::CODEX_CLIENT_VERSION;
@@ -71,7 +71,11 @@ async fn wait_for_request_cancel(mut cancel: Option<tokio::sync::watch::Receiver
 /// Locus orchestration uses separate single-agent Responses requests, without
 /// the provider's native multi-agent or pro request modes.
 pub fn supports_reasoning_updates(model: &str) -> bool {
-    is_astra_model(model)
+    super::codex_models::request_reasoning(model, None).updates
+}
+
+pub(super) fn default_reasoning_updates(model: &str) -> bool {
+    is_astra_model(model) || protocol_model_name(model) == "gpt-6.3-astra"
 }
 
 fn is_astra_model(model: &str) -> bool {
@@ -537,13 +541,13 @@ fn build_input_with_metadata(
     history: &[ChatMessage],
     response_request_metadata: Option<&HashMap<String, serde_json::Value>>,
 ) -> Vec<serde_json::Value> {
-    build_input_with_reasoning_updates(history, response_request_metadata, false)
+    build_input_with_reasoning_updates(history, response_request_metadata, None)
 }
 
 fn build_input_with_reasoning_updates(
     history: &[ChatMessage],
     response_request_metadata: Option<&HashMap<String, serde_json::Value>>,
-    replay_reasoning_updates: bool,
+    reasoning_model: Option<&str>,
 ) -> Vec<serde_json::Value> {
     // Match codex-rs history normalization at the final transport boundary.
     // A historical fork or interrupted run may end with a persisted function
@@ -582,9 +586,10 @@ fn build_input_with_reasoning_updates(
             continue;
         }
         if msg.role == MessageRole::Assistant {
-            if replay_reasoning_updates {
+            if let Some(model) = reasoning_model {
                 reasoning::replay_update(
                     &mut input,
+                    model,
                     response_request_metadata.and_then(|metadata| metadata.get(&msg.id)),
                 );
             }
@@ -790,9 +795,14 @@ fn build_standard_request_body(
     response_request_metadata: Option<&HashMap<String, serde_json::Value>>,
     options: CodexStreamOptions,
 ) -> serde_json::Value {
-    let native_reasoning = supports_reasoning_updates(model) && options.use_session_continuation;
-    let mut input =
-        build_input_with_reasoning_updates(history, response_request_metadata, native_reasoning);
+    let reasoning = super::codex_models::request_reasoning(
+        model,
+        thinking_level.or_else(|| protocol::uses_lite(model).then_some("low")),
+    );
+    let native_reasoning = reasoning.updates && options.use_session_continuation;
+    let mut input = build_input_with_reasoning_updates(
+        history, response_request_metadata, native_reasoning.then_some(model),
+    );
     let mut responses_tools = convert_tools(tools);
     let standalone_web = responses_tools.iter().any(web::is_tool_spec);
     if standalone_web {
@@ -835,11 +845,9 @@ fn build_standard_request_body(
         body["instructions"] = serde_json::json!(system_prompt);
     }
 
-    apply_reasoning_effort(
-        &mut body,
-        model,
-        thinking_level.or_else(|| protocol::uses_lite(model).then_some("low")),
-    );
+    if let Some(effort) = reasoning.effort {
+        body["reasoning"] = serde_json::json!({ "effort": effort });
+    }
     if native_reasoning {
         reasoning::prepare(&mut body, history, response_request_metadata);
     }
@@ -1347,7 +1355,9 @@ fn build_compact_request_body(
     if let Some(sid) = session_id {
         body["prompt_cache_key"] = serde_json::json!(sid);
     }
-    apply_reasoning_effort(&mut body, model, thinking_level);
+    if let Some(effort) = super::codex_models::request_reasoning(model, thinking_level).effort {
+        body["reasoning"] = serde_json::json!({ "effort": effort });
+    }
     apply_text_verbosity_default(&mut body, model);
     if fast_mode {
         body["service_tier"] = serde_json::json!("priority");

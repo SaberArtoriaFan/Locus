@@ -321,7 +321,7 @@ pub(crate) fn store_agent_model_preference(
         return Err("Model id cannot be empty".to_string());
     }
     let effort = effort.trim();
-    if !matches!(effort, "none" | "low" | "medium" | "high" | "xhigh" | "max") {
+    if !super::selection_memory::EFFORT_LEVELS.contains(&effort) {
         return Err(format!("Unsupported reasoning effort: {}", effort));
     }
 

@@ -31,6 +31,8 @@ const levels = computed<LevelOption[]>(() => {
     high: { value: "high", label: "High", desc: t("thinking.level.high") },
     xhigh: { value: "xhigh", label: "XHigh", desc: t("thinking.level.xhigh") },
     max: { value: "max", label: "Max", desc: t("thinking.level.max") },
+    ultra: { value: "ultra", label: "Ultra", desc: t("thinking.level.ultra") },
+    persistent: { value: "persistent", label: "Persistent", desc: t("thinking.level.persistent") },
   };
   const values: EffortLevel[] = props.efforts?.length
     ? props.efforts
@@ -46,6 +48,8 @@ const levelColor = computed(() => {
     case "medium": return "var(--thinking-medium, #d69e2e)";
     case "high": return "var(--thinking-high, #dd6b20)";
     case "xhigh": return "var(--thinking-xhigh, #c05621)";
+    case "ultra":
+    case "persistent":
     case "max": return "var(--thinking-xhigh, #c05621)";
     default: return "var(--text-secondary)";
   }

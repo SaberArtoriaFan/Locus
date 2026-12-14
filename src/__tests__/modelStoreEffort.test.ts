@@ -259,7 +259,6 @@ describe("useModelStore OpenAI effort mapping", () => {
     modelStore.selectCodexFastMode(true);
     expect(modelStore.effectiveCodexFastMode).toBe(true);
 
-    // The release manifest's ultra preset requires Codex's orchestration layer.
     modelServiceMocks.getCodexAvailableModels.mockResolvedValue([{
       id: "openai/gpt-6-astra",
       name: "GPT-6-Astra",
@@ -271,9 +270,28 @@ describe("useModelStore OpenAI effort mapping", () => {
     }]);
     await modelStore.loadCodexAvailableModels();
 
-    expect(modelStore.availableEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(modelStore.availableEfforts).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
     expect(modelStore.effectiveCodexFastMode).toBe(true);
     expect(modelStore.codexModels[0].contextWindow).toBe(258_400);
+  });
+
+  it("accepts both advertised GPT-6.3 presets without enabling them on other models", async () => {
+    useAuthStore().codexAuthenticated = true;
+    const store = useModelStore();
+    modelServiceMocks.getCodexAvailableModels.mockResolvedValue([
+      { id: "openai/gpt-6.3-astra", name: "Astra", provider: "openai_codex",
+        supportedEfforts: ["low", "max", "ultra", "persistent", "unknown"] },
+      { id: "openai/gpt-6.2-sol", name: "Sol", provider: "openai_codex",
+        supportedEfforts: ["low", "max", "ultra"] },
+    ]);
+    await store.loadCodexAvailableModels();
+    store.selectModel("openai/gpt-6.3-astra");
+    expect(store.availableEfforts).toEqual(["low", "max", "ultra", "persistent"]);
+    store.selectEffort("ultra");
+    expect(store.effort).toBe("ultra");
+    store.applyContextEffort("persistent");
+    expect(store.effort).toBe("persistent");
+    expect(store.clampEffortForModel("openai/gpt-6.2-sol", "persistent")).toBe("max");
   });
 
   it("enables one Fast mode state only for supported Codex models", async () => {

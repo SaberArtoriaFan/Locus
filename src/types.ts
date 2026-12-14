@@ -675,7 +675,7 @@ export interface AgentModelPreference {
   effort: EffortLevel;
 }
 
-export type EffortLevel = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export type EffortLevel = "none" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
 export type ThinkingLevel = EffortLevel;
 export type ModelRecommendation = "small" | "large";
 

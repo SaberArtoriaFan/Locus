@@ -3,7 +3,7 @@ import { additionalModels, protocolModelId } from '@locus/server-client';
 import { defineStore } from "pinia";
 import { useAuthStore } from "./auth";
 import { pickPreferredModelId } from "./modelSelection";
-import { clampEffortToLevels } from "./newSessionSelection";
+import { clampEffortToLevels, isEffortLevel } from "./newSessionSelection";
 import * as modelService from "../services/model";
 import { claudeCodeModelCatalogScope } from "../services/claudeConnection";
 import {
@@ -183,16 +183,11 @@ const codexFallbackModels: ModelOption[] = [
   },
 ];
 
-const effortLevels: EffortLevel[] = ["none", "low", "medium", "high", "xhigh", "max"];
 const customDefaultReasoningEfforts: EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 const legacyCustomDefaultReasoningEfforts: EffortLevel[] = ["low", "medium", "high", "max"];
 
 function normalizeOpenAiReasoningModel(model: string): string {
   return model.trim().toLowerCase();
-}
-
-function isEffortLevel(value: string): value is EffortLevel {
-  return effortLevels.includes(value as EffortLevel);
 }
 
 function normalizeEfforts(values?: EffortLevel[] | null): EffortLevel[] {
@@ -201,7 +196,7 @@ function normalizeEfforts(values?: EffortLevel[] | null): EffortLevel[] {
 }
 
 function normalizeCustomReasoningEfforts(values?: EffortLevel[] | null): EffortLevel[] {
-  const normalized = normalizeEfforts(values).filter((value) => value !== "none");
+  const normalized = normalizeEfforts(values).filter((value) => customDefaultReasoningEfforts.includes(value));
   if (isSameEffortList(normalized, legacyCustomDefaultReasoningEfforts)) {
     return [...customDefaultReasoningEfforts];
   }

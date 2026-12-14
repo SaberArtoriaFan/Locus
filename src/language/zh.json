@@ -1593,6 +1593,8 @@
   "thinking.level.medium": "平衡思考",
   "thinking.level.high": "深度推理",
   "thinking.level.xhigh": "最高推理",
+  "thinking.level.ultra": "使用模型推荐的推理强度，自动委派任务给子智能体",
+  "thinking.level.persistent": "持续处理耗时较长的任务",
   "thinking.level.max": "最大推理",
   "todo.title": "任务列表",
   "todo.modeCurrent": "当前轮次",

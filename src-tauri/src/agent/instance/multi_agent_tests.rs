@@ -1,5 +1,28 @@
 use super::*;
 
+#[test]
+fn codex_presets_only_enable_automatic_delegation_for_ultra() {
+    let mut agent = instance();
+    agent.effort = Some("ultra".into());
+    agent.set_multi_agent_enabled(false);
+    assert!(!agent.multi_agent_enabled);
+    agent.backend = LlmBackend::OpenAiCodex {
+        auth: Arc::new(tokio::sync::Mutex::new(
+            crate::auth::codex::CodexAuthState::for_test("test-token", "test-account"),
+        )),
+        transport: crate::commands::CodexTransportMode::Http,
+        base_url: None,
+    };
+    agent.effective_model = "openai/gpt-6.3-astra".into();
+    agent.set_multi_agent_enabled(false);
+    assert!(agent.multi_agent_enabled);
+    agent.effort = Some("persistent".into());
+    agent.set_multi_agent_enabled(false);
+    assert!(!agent.multi_agent_enabled);
+    agent.set_multi_agent_enabled(true);
+    assert!(agent.multi_agent_enabled);
+}
+
 fn instance() -> AgentInstance {
     let mut tools = ToolRegistry::with_builtins();
     tools.register_subagent_tool(&[("explorer".to_string(), "Research".to_string())]);

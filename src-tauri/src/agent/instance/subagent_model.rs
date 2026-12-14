@@ -179,7 +179,7 @@ impl AgentInstance {
         );
         child.execution_context = self.execution_context.clone();
         child.subagent_depth = self.subagent_depth + 1;
-        child.multi_agent_enabled = self.multi_agent_enabled;
+        child.set_multi_agent_enabled(self.multi_agent_enabled);
         child.subagent_active = self.subagent_active.clone();
         child.session_undo_enabled = self.session_undo_enabled;
         child.codex_fast_mode = fast_mode;
