@@ -216,6 +216,7 @@ fn persist_contexts_best_effort(app_handle: &tauri::AppHandle, contexts: &Window
 pub struct WorkspaceRuntimeDescriptor {
     pub project_id: String,
     pub checkout_id: String,
+    pub session_scope_id: String,
     pub root: String,
     pub workspace_generation: u64,
     pub materialization_epoch: u64,
@@ -236,6 +237,7 @@ pub struct WorkspaceRuntimeDescriptor {
 pub struct WorkspaceCheckoutDescriptor {
     pub checkout_id: String,
     pub project_id: String,
+    pub session_scope_id: Option<String>,
     pub root: String,
     pub normalized_root: String,
     pub last_opened_at: i64,
@@ -358,6 +360,7 @@ fn runtime_descriptor(runtime: &WorkspaceRuntime) -> WorkspaceRuntimeDescriptor 
         service_modes,
         project_id: runtime.project_id().to_string(),
         checkout_id: runtime.checkout_id().to_string(),
+        session_scope_id: runtime.session_scope_id.clone(),
         root: runtime.root().display().to_string(),
         workspace_generation: runtime.generation(),
         materialization_epoch: runtime.materialization_epoch(),
@@ -459,6 +462,7 @@ pub fn list_project_contexts(
     for checkout in persisted {
         let identity = resolve_checkout_identity(&checkout);
         let available = identity.is_some();
+        let session_scope_id = identity.as_ref().map(|identity| identity.session_scope_id());
         let managed_worktree = identity.is_some_and(|identity| identity.managed_worktree);
         let runtime = CheckoutId::new(checkout.checkout_id.clone())
             .ok()
@@ -469,6 +473,7 @@ pub fn list_project_contexts(
             .entry(checkout.project_id.clone())
             .or_default()
             .push(WorkspaceCheckoutDescriptor {
+                session_scope_id,
                 knowledge_enabled: crate::workspace::knowledge_enabled(&checkout.root_path),
                 checkout_id: checkout.checkout_id,
                 project_id: checkout.project_id.clone(),
@@ -792,10 +797,12 @@ fn validate_or_bind_active_session_checkout(
             )
             .detail(checkout_id.to_string())
         })?;
-    if checkout.project_id != session_project_id {
+    if !crate::workspace_service::identity::session_matches_checkout(
+        &session_scope, &checkout.project_id, checkout_id.as_str(), checkout.root_path.as_ref(),
+    ) {
         return Err(AppError::new(
             "session.workspace_scope_conflict",
-            "The session belongs to a different project.",
+            "The session belongs to a different project or repository.",
         )
         .detail(format!(
             "session={session_id}, sessionProject={session_project_id}, paneCheckout={checkout_id}, paneProject={}",
@@ -1205,6 +1212,7 @@ mod tests {
         std::fs::create_dir_all(unity_root.join("ProjectSettings"))
             .expect("ProjectSettings directory");
         let checkouts = vec![WorkspaceCheckoutDescriptor {
+            session_scope_id: None,
             checkout_id: "checkout-unity".to_string(),
             knowledge_enabled: true,
             project_id: "project-unity".to_string(),

@@ -140,8 +140,8 @@ import { useNotificationStore } from "../../stores/notification";
 import { useProjectStore } from "../../stores/project";
 import { useUiStore } from "../../stores/ui";
 import { useWorkspaceContextStore } from "../../stores/workspaceContext";
-import { isManagedWorktreeCheckout, projectEntryCheckout, workspaceMaterializationMatches } from "../../services/project";
-import { workspaceRefForEditorBinding, editorBindingMatchesRuntime, sessionEditorBinding } from "./editorWorkspaceScope";
+import { isManagedWorktreeCheckout, projectEntryCheckout, sharesSessionScope, workspaceMaterializationMatches } from "../../services/project";
+import { workspaceRefForEditorBinding, editorBindingMatchesRuntime, foreignSessionTabRecovery, sessionEditorBinding, workspaceSessions } from "./editorWorkspaceScope";
 import { lastSessionWorktree, rememberSessionWorktree } from "./sessionWorktreePreference";
 import { resolveWorkbenchFileTarget } from "./workbenchFileTarget";
 import { useWorkspaceExplorerStore } from "../../stores/workspaceExplorer";
@@ -2070,10 +2070,29 @@ const focusedProjectChatSessions = computed(() => {
   return { projectId, owned };
 });
 
+const scopedWorkspaceSessions = computed(() => {
+  const scopeId = workbenchWorkspaceScopeId.value;
+  const checkout = scopeId ? workspaceContextBaseStore.checkoutsById[scopeId] : null;
+  if (!checkout?.sessionScopeId || checkout.sessionScopeId === checkout.projectId) return null;
+  const focused = workspaceContextBaseStore.focusedCheckout;
+  const sessions = focused && sharesSessionScope(checkout, focused) && focusedProjectChatSessions.value.owned
+    ? chatStore.sessions
+    : explorerStore.resources[checkout.projectId]?.sessions ?? EMPTY_SESSIONS;
+  return {
+    projectId: checkout.projectId,
+    sessions: workspaceSessions(sessions, checkout, workspaceContextBaseStore.checkoutsById),
+  };
+});
+
 function sessionsForProject(
   projectId: string,
   fallback: SessionSummary[],
 ): SessionSummary[] {
+  const scoped = scopedWorkspaceSessions.value;
+  if (scoped?.projectId === projectId) return scoped.sessions;
+  // The multi-project tree uses the full catalog, even when chat is scoped to one repository.
+  const checkout = workspaceContextStore.focusedCheckout;
+  if (checkout?.sessionScopeId && checkout.sessionScopeId !== projectId) return fallback;
   const focused = focusedProjectChatSessions.value;
   if (focused.projectId !== projectId) return fallback;
   return focused.owned ? chatStore.sessions : fallback;
@@ -2530,7 +2549,8 @@ function sessionLayoutCheckoutId(projectId: string, target: WorkspaceCheckoutDes
   if (usesCheckoutScopedWorkbench()) {
     const scopeId = workbenchWorkspaceScopeId.value;
     const scope = scopeId ? workspaceContextStore.checkoutsById[scopeId] : null;
-    if (scope?.projectId === projectId && (props.fixedWorkspaceRef || !isManagedWorktreeCheckout(scope))) {
+    if (scope?.projectId === projectId && sharesSessionScope(scope, target)
+      && (props.fixedWorkspaceRef || !isManagedWorktreeCheckout(scope))) {
       return scope.checkoutId === target.checkoutId ? null : scope.checkoutId;
     }
   }
@@ -2588,7 +2608,7 @@ function createEditorForResource(
     ? sessionBinding.defaultMaterializationEpoch : checkout?.runtime?.materializationEpoch ?? null;
   if (resource.kind === "newSession" && (!checkout || !isManagedWorktreeCheckout(checkout))) {
     const remembered = defaultNewSessionWorktree(resource.projectId);
-    if (remembered) {
+    if (remembered && checkout && sharesSessionScope(checkout, remembered.checkout)) {
       checkout = remembered.checkout;
       checkoutId = checkout.checkoutId;
       materializationEpoch = remembered.materializationEpoch ?? checkout.runtime?.materializationEpoch ?? null;
@@ -3160,10 +3180,12 @@ async function executeWorkspaceSessionTreeNavigation(
       }, mode);
     }
     if (item.meta.kind !== "session" || !item.meta.session) return null;
-    const preferred = workspaceContextStore.focusedCheckout?.projectId === project.projectId
-      ? workspaceContextStore.focusedCheckout.checkoutId
-      : item.meta.session.executionTarget?.checkoutId
-        ?? item.meta.session.defaultCheckoutId;
+    const targetId = item.meta.session.defaultCheckoutId ?? item.meta.session.executionTarget?.checkoutId;
+    const owner = targetId ? workspaceContextStore.checkoutsById[targetId] : null;
+    const focused = workspaceContextStore.focusedCheckout;
+    const preferred = focused?.projectId === project.projectId && (!owner || sharesSessionScope(focused, owner))
+      ? focused.checkoutId
+      : targetId;
     const checkout = await ensureProjectCheckout(project, preferred, {
       refreshServices: false,
     });
@@ -4994,6 +5016,19 @@ function sessionCheckoutEditors(): Array<{ paneId: string; editor: WorkbenchEdit
     editor.sessionCheckout ? [{ paneId: group.paneId, editor, binding: editor.sessionCheckout }] : []
   )));
 }
+
+// Older layouts could put a different repository's session inside this workspace.
+// Start an empty conversation here. The original session stays in its own repository.
+const foreignSessionTabs = computed(() => sessionCheckoutEditors().flatMap(({ paneId, editor }) => {
+  const patch = foreignSessionTabRecovery(editor, workspaceContextBaseStore.checkoutsById, t("chat.session.newSession"));
+  return patch ? [{ paneId, editor, patch }] : [];
+}));
+watch(foreignSessionTabs, (entries) => {
+  for (const { paneId, editor, patch } of entries) {
+    workbenchStore.updateEditor(WORKBENCH_WINDOW_ID, paneId, editor.editorId, patch);
+    if (workbenchStore.activeEditor(WORKBENCH_WINDOW_ID)?.editorId === editor.editorId) activeResource.value = patch.resource;
+  }
+}, { immediate: true });
 
 // No pane focuses a session's checkout, so its runtime is opened here after
 // restore, tab creation or a window transfer.

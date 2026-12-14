@@ -1,6 +1,38 @@
-import { workspaceMaterializationMatches, type WorkspaceRef, type WorkspaceRuntimeDescriptor } from "../../services/project";
+import { sharesSessionScope, workspaceMaterializationMatches, type WorkspaceCheckoutDescriptor, type WorkspaceRef, type WorkspaceRuntimeDescriptor } from "../../services/project";
 import type { SessionSummary } from "../../types";
-import type { EditorCheckoutBinding } from "../../types/workbench";
+import type { EditorCheckoutBinding, WorkbenchEditorInput } from "../../types/workbench";
+
+/** Recover a tab saved before repository isolation without retargeting the conversation. */
+export function foreignSessionTabRecovery(
+  editor: Pick<WorkbenchEditorInput, "resource" | "checkoutBinding" | "sessionCheckout">,
+  checkouts: Record<string, WorkspaceCheckoutDescriptor>,
+  title: string,
+) {
+  if (!editor.checkoutBinding || !editor.sessionCheckout) return null;
+  const layout = checkouts[editor.checkoutBinding.checkoutId];
+  const target = checkouts[editor.sessionCheckout.checkoutId];
+  // Missing worktrees follow the normal unavailable-tab recovery path.
+  if (!layout || !target || target.available === false || sharesSessionScope(layout, target)) return null;
+  return {
+    resource: { kind: "newSession" as const, projectId: layout.projectId },
+    title, sessionCheckout: null, availability: "available" as const, unavailableReason: null,
+  };
+}
+
+/** Project snapshots contain every repository, including when the chat list is still loading. */
+export function workspaceSessions(
+  sessions: SessionSummary[],
+  workspace: WorkspaceCheckoutDescriptor,
+  checkouts: Record<string, WorkspaceCheckoutDescriptor>,
+): SessionSummary[] {
+  if (!workspace.sessionScopeId || workspace.sessionScopeId === workspace.projectId) return sessions;
+  return sessions.filter((session) => {
+    const owner = session.defaultCheckoutId ?? session.executionTarget?.checkoutId;
+    if (!owner || owner === workspace.checkoutId) return true;
+    const checkout = checkouts[owner];
+    return !!checkout && sharesSessionScope(workspace, checkout);
+  });
+}
 
 /** Refresh a process incarnation only after the durable assignment matches.
  * Never replace a persisted epoch with the currently occupying pool slot. */

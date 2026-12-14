@@ -463,6 +463,7 @@ impl WorkspaceCoreServices {
 pub struct WorkspaceRuntime {
     project_id: ProjectId,
     checkout_id: CheckoutId,
+    pub(crate) session_scope_id: String,
     root: PathBuf,
     normalized_root: String,
     generation: AtomicU64,
@@ -485,6 +486,7 @@ impl WorkspaceRuntime {
         let runtime = Arc::new(Self {
             project_id: identity.project_id.clone(),
             checkout_id: identity.checkout_id.clone(),
+            session_scope_id: identity.session_scope_id(),
             root: identity.root.clone(),
             normalized_root: identity.normalized_root.clone(),
             generation: AtomicU64::new(generation),
@@ -701,6 +703,43 @@ impl ProjectSessionCatalog {
             .list_archived_sessions(Some(self.project_id.as_str()))
     }
 
+    pub fn list_in_workspace(
+        &self,
+        runtime: &WorkspaceRuntime,
+        archived: bool,
+    ) -> Result<Vec<crate::session::models::SessionSummary>, String> {
+        let mut sessions = if archived {
+            self.list_archived()?
+        } else {
+            self.list()?
+        };
+        if runtime.session_scope_id == self.project_id.as_str() {
+            return Ok(sessions);
+        }
+        let mut allowed = std::collections::HashSet::from([runtime.checkout_id().to_string()]);
+        let checkouts = self.store()?.list_workspace_checkouts(Some(self.project_id.as_str()))?;
+        for checkout in checkouts {
+            if checkout.checkout_id != runtime.checkout_id().as_str()
+                && super::identity::checkout_session_scope(
+                    self.project_id.as_str(),
+                    &checkout.checkout_id,
+                    Path::new(&checkout.root_path),
+                ) == runtime.session_scope_id
+            {
+                allowed.insert(checkout.checkout_id);
+            }
+        }
+        // Unassigned legacy sessions have no evidence for choosing a single repository.
+        sessions.retain(|session| {
+            session
+                .default_checkout_id
+                .as_ref()
+                .or_else(|| session.execution_target.as_ref().map(|target| &target.checkout_id))
+                .is_none_or(|id| allowed.contains(id))
+        });
+        Ok(sessions)
+    }
+
     pub fn list_for_checkout(
         &self,
         checkout_id: &CheckoutId,
@@ -762,6 +801,11 @@ impl ProjectSessionCatalog {
                 "checkout {checkout_id} belongs to project {}, not {}",
                 checkout.project_id, self.project_id
             ));
+        }
+        if !super::identity::session_matches_checkout(
+            &scope, &checkout.project_id, checkout_id.as_str(), Path::new(&checkout.root_path),
+        ) {
+            return Err(format!("session {session_id} is outside checkout {checkout_id}'s repository"));
         }
         if let Some(record) = super::worktrees::record_for_root(Path::new(&checkout.root_path))? {
             if record.lifecycle != "active" { return Err("Session checkout is not currently assigned".into()); }
@@ -1912,6 +1956,49 @@ mod tests {
                 assert!(registry.resolve_workspace_ref(&WorkspaceRef::for_runtime(&reopened)).is_ok());
             }
         }
+    }
+
+    #[test]
+    fn copied_unity_projects_isolate_session_lists_and_pane_recovery() {
+        let temp = tempfile::tempdir().unwrap();
+        let registry = registry(temp.path(), FakeServiceFactory::immediate());
+        let store = Arc::new(crate::session::store::SessionStore::new(temp.path()).unwrap());
+        registry.attach_session_store(&store).unwrap();
+        let open = |name: &str| {
+            let root = temp.path().join(name);
+            std::fs::create_dir_all(root.join("Locus")).unwrap();
+            std::fs::create_dir_all(root.join(".git")).unwrap();
+            std::fs::write(
+                root.join("Locus/config.json"),
+                r#"{"workspace_id":"unity-1234567890abcdef12345678"}"#,
+            ).unwrap();
+            let runtime = registry.register(&root).unwrap();
+            store.upsert_workspace_checkout(&crate::session::models::WorkspaceCheckoutRecord {
+                checkout_id: runtime.checkout_id().to_string(),
+                project_id: runtime.project_id().to_string(),
+                root_path: runtime.root().display().to_string(),
+                normalized_root: runtime.normalized_root().to_string(),
+                last_opened_at: 1,
+            }).unwrap();
+            let session = store.create_session_scoped(
+                name, None, Some(runtime.project_id().as_str()),
+                Some(runtime.checkout_id().as_str()), "chat", None,
+            ).unwrap();
+            (runtime, session)
+        };
+        let (bird, bird_session) = open("bird");
+        let (test, test_session) = open("test");
+        let project = registry.project(bird.project_id()).unwrap();
+        let sessions = project.sessions();
+        assert_eq!(sessions.list().unwrap().len(), 2);
+        let visible = sessions.list_in_workspace(&bird, false).unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, bird_session);
+        assert!(sessions.resolve_for_checkout(bird.checkout_id(), &test_session).is_err());
+        assert!(sessions.resolve_for_checkout(test.checkout_id(), &test_session).is_ok());
+        store.archive_session(&test_session).unwrap();
+        assert!(sessions.list_in_workspace(&bird, true).unwrap().is_empty());
+        assert_eq!(sessions.list_in_workspace(&test, true).unwrap()[0].id, test_session);
     }
 
     #[test]

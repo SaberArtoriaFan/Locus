@@ -31,6 +31,7 @@ export function appendMaterializationEpoch(params: URLSearchParams, epoch: numbe
 
 export interface WorkspaceRuntimeDescriptor {
   knowledgeEnabled?: boolean;
+  sessionScopeId?: string;
   projectId: string;
   checkoutId: string;
   root: string;
@@ -101,6 +102,8 @@ export interface WorkspaceServiceStateSnapshot {
 
 export interface WorkspaceCheckoutDescriptor {
   knowledgeEnabled?: boolean;
+  /** Repository shared by sibling worktrees within the durable project catalog. */
+  sessionScopeId?: string | null;
   checkoutId: string;
   projectId: string;
   root: string;
@@ -116,6 +119,12 @@ export function isManagedWorktreeCheckout(checkout: WorkspaceCheckoutDescriptor)
   return checkout.managedWorktree ?? checkout.runtime?.managedWorktree ?? false;
 }
 
+export function sharesSessionScope(a: WorkspaceCheckoutDescriptor, b: WorkspaceCheckoutDescriptor): boolean {
+  return a.projectId === b.projectId && (a.checkoutId === b.checkoutId
+    || (a.sessionScopeId ?? a.runtime?.sessionScopeId ?? a.projectId)
+      === (b.sessionScopeId ?? b.runtime?.sessionScopeId ?? b.projectId));
+}
+
 /**
  * The checkout a project is presented and entered through. Managed worktrees
  * are reached from their source checkout, so they never stand in for the
@@ -126,7 +135,8 @@ export function projectEntryCheckout(
   checkout: WorkspaceCheckoutDescriptor | null | undefined,
 ): WorkspaceCheckoutDescriptor | null {
   if (checkout && !isManagedWorktreeCheckout(checkout)) return checkout;
-  const sources = project?.checkouts.filter((candidate) => !isManagedWorktreeCheckout(candidate)) ?? [];
+  const sources = project?.checkouts.filter((candidate) => !isManagedWorktreeCheckout(candidate)
+    && (!checkout || sharesSessionScope(checkout, candidate))) ?? [];
   return sources.find((candidate) => candidate.available !== false)
     ?? sources[0]
     ?? checkout

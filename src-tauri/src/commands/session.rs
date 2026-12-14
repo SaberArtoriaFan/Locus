@@ -637,12 +637,17 @@ fn validate_session_project_scope(
     let Some(expected_project_id) = persisted.project_id.as_deref() else {
         return Ok(());
     };
-    if runtime.project_id().as_str() == expected_project_id {
+    if crate::workspace_service::identity::session_matches_checkout(
+        persisted,
+        runtime.project_id().as_str(),
+        runtime.checkout_id().as_str(),
+        runtime.root(),
+    ) {
         return Ok(());
     }
     Err(AppError::new(
         "session.workspace_scope_conflict",
-        "The session checkout belongs to a different project.",
+        "The session checkout belongs to a different project or repository.",
     )
     .detail(format!(
         "session project {}, checkout project {}",
@@ -3361,7 +3366,10 @@ pub async fn list_checkout_sessions(
                 "The checkout project context is unavailable.",
             )
         })?;
-    let mut sessions = project.sessions().list().map_err(AppError::from)?;
+    let mut sessions = project
+        .sessions()
+        .list_in_workspace(scope.runtime(), false)
+        .map_err(AppError::from)?;
     populate_session_runtime_statuses(&mut sessions, store.inner().as_ref(), active_tasks.inner())
         .await;
     Ok(sessions)
@@ -3440,7 +3448,10 @@ pub async fn list_archived_checkout_sessions(
                 "The checkout project context is unavailable.",
             )
         })?;
-    let mut sessions = project.sessions().list_archived().map_err(AppError::from)?;
+    let mut sessions = project
+        .sessions()
+        .list_in_workspace(scope.runtime(), true)
+        .map_err(AppError::from)?;
     populate_session_runtime_statuses(&mut sessions, store.inner().as_ref(), active_tasks.inner())
         .await;
     Ok(sessions)
