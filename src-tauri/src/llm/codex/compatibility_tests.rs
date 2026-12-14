@@ -74,6 +74,75 @@ fn lite_tools_instructions_and_identity_match_release_contract() {
 }
 
 #[test]
+fn codex_tool_schemas_omit_unique_items_in_chat_and_deferred_tools() {
+    let parameters = json!({
+        "type": "object",
+        "properties": {
+            "uniqueItems": {
+                "type": "array",
+                "uniqueItems": true,
+                "minItems": 1,
+                "items": {"type": "string"}
+            },
+            "nested": {
+                "anyOf": [{"type": "array", "uniqueItems": true}, {"type": "null"}]
+            }
+        },
+        "default": {"uniqueItems": ["example"]}
+    });
+    let tools = [json!({
+        "type": "function",
+        "function": {"name": "probe", "parameters": parameters}
+    })];
+    let mut expected = parameters.clone();
+    expected["properties"]["uniqueItems"]
+        .as_object_mut()
+        .unwrap()
+        .remove("uniqueItems");
+    expected["properties"]["nested"]["anyOf"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("uniqueItems");
+
+    for model in ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra"] {
+        let body = build_request_body_with_tool_search(
+            model,
+            "Test instructions",
+            &[],
+            &tools,
+            Some("Load tools by wire name"),
+            None,
+            None,
+            None,
+            CodexStreamOptions::default(),
+        );
+        let (tool, declarations) = if protocol::is_lite_request(&body) {
+            let declarations = &body["input"][0]["tools"];
+            (&declarations[0]["tools"][0], declarations)
+        } else {
+            (&body["tools"][0], &body["tools"])
+        };
+        assert_eq!(tool["parameters"], expected, "{model}");
+        let search = declarations.as_array().unwrap().last().unwrap();
+        assert_eq!(search["type"], "tool_search");
+        assert!(search["parameters"]["properties"]["wire_names"]
+            .get("uniqueItems")
+            .is_none());
+    }
+    assert_eq!(tools[0]["function"]["parameters"], parameters);
+
+    let stored = json!({"tools": [{
+        "type": "namespace",
+        "name": "functions",
+        "tools": [{"type": "function", "name": "probe", "parameters": parameters, "defer_loading": true}]
+    }]});
+    let replay = build_tool_search_output_item("call_1", Some(&stored.to_string()));
+    let tool = &replay["tools"][0]["tools"][0];
+    assert_eq!(tool["parameters"], expected);
+    assert_eq!(tool["defer_loading"], true);
+}
+
+#[test]
 fn lite_tool_discovery_output_and_images_keep_wire_shapes() {
     let mut body = json!({"model":"gpt-6-astra", "tools":[],"input":[
         {"type":"tool_search_output","call_id":"s1","tools":[{"type":"function","name":"probe","parameters":{}}]},
@@ -413,7 +482,8 @@ async fn http_fallback_sends_zstd_lite_and_reports_failed_event() {
         error.contains("invalid_prompt"),
         "unexpected error: {error}"
     );
-    assert!(cached_websocket_http_fallback_enabled(Some(&sid), Some(&base), None).await);
+    let key = websocket_connection_key(Some(&base), None, CODEX_CLIENT_VERSION);
+    assert!(cached_websocket_http_fallback_enabled(Some(&sid), &key).await);
     server.await.unwrap();
     invalidate_cached_session(&sid);
 }

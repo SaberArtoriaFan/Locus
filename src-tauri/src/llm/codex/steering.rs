@@ -61,6 +61,7 @@ pub(super) struct Continuation {
     pub accepted_id: String,
     pub created: Option<Value>,
     pub connection_key: String,
+    pub client_version: String,
 }
 
 impl fmt::Debug for Continuation {

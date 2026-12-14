@@ -50,10 +50,7 @@ async fn resolve_from(cache_dir: &Path, force_refresh: bool, source: &str) -> St
             eprintln!("[OpenAI Codex] client version check failed; using fallback: {error}");
             let version = cached
                 .map(|c| c.version)
-                .or_else(|| {
-                    super::load_cache(cache_dir)
-                        .and_then(|cache| supported_version(&cache.client_version))
-                })
+                .or_else(|| super::cached_client_version(cache_dir))
                 .unwrap_or_else(|| CODEX_CLIENT_VERSION.to_string());
             save(cache_dir, &version, VERSION_RETRY_TTL_MS);
             version

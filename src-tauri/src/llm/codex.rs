@@ -388,9 +388,13 @@ async fn clear_cached_previous_response(session_id: &str) {
     state.last_response = None;
 }
 
-fn websocket_connection_key(base_url: Option<&str>, account_id: Option<&str>) -> String {
+fn websocket_connection_key(
+    base_url: Option<&str>,
+    account_id: Option<&str>,
+    client_version: &str,
+) -> String {
     format!(
-        "{}|{}",
+        "{}|{}|{client_version}",
         codex_responses_endpoint(base_url),
         account_id.unwrap_or_default().trim()
     )
@@ -513,6 +517,7 @@ fn build_tool_search_output_item(call_id: &str, content: Option<&str>) -> serde_
                 }
                 *tool = custom;
             }
+            protocol::normalize_tool_schema(tool);
         }
     }
     serde_json::json!({
@@ -742,6 +747,10 @@ fn convert_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
                 "parameters": func.get("parameters").cloned().unwrap_or(serde_json::Value::Null),
             }))
         })
+        .map(|mut tool| {
+            protocol::normalize_tool_schema(&mut tool);
+            tool
+        })
         .collect()
 }
 
@@ -868,14 +877,13 @@ fn build_tool_search_declaration(description: &str) -> serde_json::Value {
             "properties": {
                 "wire_names": {
                     "type": "array",
-                    "description": "One to eight complete deferred-tool wire names copied verbatim from the prompt, a Skill document, or a tool result. Include only tools required for the current step. Natural-language queries and aliases are rejected.",
+                    "description": "One to eight distinct, complete deferred-tool wire names copied verbatim from the prompt, a Skill document, or a tool result. Include only tools required for the current step. Natural-language queries and aliases are rejected.",
                     "items": {
                         "type": "string",
                         "minLength": 1
                     },
                     "minItems": 1,
-                    "maxItems": 8,
-                    "uniqueItems": true
+                    "maxItems": 8
                 }
             },
             "required": ["wire_names"],
@@ -1251,6 +1259,26 @@ fn codex_compact_endpoint(base_url: Option<&str>) -> String {
     format!("{}/compact", codex_responses_endpoint(base_url))
 }
 
+fn request_client_version(base_url: Option<&str>) -> String {
+    let is_subscription_endpoint = codex_responses_endpoint(base_url)
+        .strip_suffix(RESPONSES_ENDPOINT_PATH)
+        .is_some_and(|base| base.eq_ignore_ascii_case(DEFAULT_CODEX_PROVIDER_BASE_URL));
+    if is_subscription_endpoint
+        && crate::commands::load_codex_model_config()
+            .unwrap_or_default()
+            .auto_update_client_version
+    {
+        // The catalog records the version the server accepted, including fallback attempts.
+        if let Some(version) = crate::commands::persistent_config_dir()
+            .ok()
+            .and_then(|dir| super::codex_models::cached_client_version(&dir))
+        {
+            return version;
+        }
+    }
+    CODEX_CLIENT_VERSION.to_string()
+}
+
 // `/responses/compact` is unary, so this covers the full response rather than
 // one idle period between stream events (codex-rs uses idle timeout x4).
 const COMPACT_REQUEST_TIMEOUT: Duration = locus_remote_core::network::COMPACT_TIMEOUT;
@@ -1435,6 +1463,7 @@ pub async fn compact_conversation_history(
     );
     let raw_request = serde_json::to_string_pretty(&body).unwrap_or_default();
     let api_url = codex_compact_endpoint(base_url);
+    let client_version = request_client_version(base_url);
     let routing_hint = codex_routing_hint(model, fast_mode);
 
     eprintln!(
@@ -1452,7 +1481,7 @@ pub async fn compact_conversation_history(
             ("Authorization", "Bearer <token>"),
             ("Content-Type", "application/json"),
             ("originator", CODEX_ORIGINATOR_HEADER_VALUE),
-            ("version", CODEX_CLIENT_VERSION),
+            ("version", client_version.as_str()),
             (X_CODEX_ROUTING_HINT_HEADER, routing_hint.as_str()),
         ];
         if let Some(sid) = session_id {
@@ -1475,7 +1504,7 @@ pub async fn compact_conversation_history(
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .header("originator", CODEX_ORIGINATOR_HEADER_VALUE)
-        .header("version", CODEX_CLIENT_VERSION)
+        .header("version", client_version.as_str())
         .header(X_CODEX_ROUTING_HINT_HEADER, &routing_hint)
         .header("Content-Encoding", "zstd")
         .body(
@@ -1680,6 +1709,7 @@ fn build_codex_websocket_handshake_request(
     session_id: Option<&str>,
     routing_hint: Option<&str>,
     turn_state: Option<&str>,
+    client_version: &str,
 ) -> Result<http::Request<()>, String> {
     let mut request = ws_url
         .as_str()
@@ -1708,7 +1738,8 @@ fn build_codex_websocket_handshake_request(
     );
     request.headers_mut().insert(
         "version",
-        http::HeaderValue::from_static(CODEX_CLIENT_VERSION),
+        http::HeaderValue::from_str(client_version)
+            .map_err(|e| format!("Failed to build version header: {e}"))?,
     );
     if let Some(turn_state) = turn_state {
         request.headers_mut().insert(
@@ -1805,8 +1836,7 @@ async fn clear_cached_websocket_session_state(
 
 async fn cached_websocket_http_fallback_enabled(
     session_id: Option<&str>,
-    base_url: Option<&str>,
-    account_id: Option<&str>,
+    connection_key: &str,
 ) -> bool {
     let Some(session_id) = session_id else {
         return false;
@@ -1814,24 +1844,21 @@ async fn cached_websocket_http_fallback_enabled(
     let Some(shared) = existing_cached_websocket_session(session_id) else {
         return false;
     };
-    let connection_key = websocket_connection_key(base_url, account_id);
     let state = shared.lock().await;
-    state.connection_key.as_deref() == Some(connection_key.as_str()) && state.disable_websockets
+    state.connection_key.as_deref() == Some(connection_key) && state.disable_websockets
 }
 
 async fn enable_cached_websocket_http_fallback(
     session_id: Option<&str>,
-    base_url: Option<&str>,
-    account_id: Option<&str>,
+    connection_key: &str,
 ) {
     let Some(session_id) = session_id else {
         return;
     };
-    let connection_key = websocket_connection_key(base_url, account_id);
     let shared = cached_websocket_session(session_id);
     clear_cached_websocket_session_state(
         &shared,
-        &connection_key,
+        connection_key,
         /*disable_websockets*/ true,
     )
     .await;
@@ -2988,6 +3015,12 @@ where
     G: Fn(String) + Send + Sync + 'static,
     H: Fn(String, String) + Send + Sync,
 {
+    let client_version = turn_state
+        .steering_continuation
+        .as_ref()
+        .map(|continuation| continuation.client_version.clone())
+        .unwrap_or_else(|| request_client_version(base_url));
+    let connection_key = websocket_connection_key(base_url, account_id, &client_version);
     let transport_session_id = options
         .use_session_continuation
         .then_some(session_id)
@@ -2999,7 +3032,7 @@ where
         }
     }
     if active_transport == CodexTransportMode::Websocket
-        && cached_websocket_http_fallback_enabled(transport_session_id, base_url, account_id).await
+        && cached_websocket_http_fallback_enabled(transport_session_id, &connection_key).await
     {
         active_transport = CodexTransportMode::Http;
     }
@@ -3026,6 +3059,7 @@ where
             account_id,
             active_transport,
             base_url,
+            &client_version,
             model,
             system_prompt,
             history,
@@ -3077,8 +3111,7 @@ where
                 if active_transport == CodexTransportMode::Websocket
                     && cached_websocket_http_fallback_enabled(
                         transport_session_id,
-                        base_url,
-                        account_id,
+                        &connection_key,
                     )
                     .await
                 {
@@ -3106,8 +3139,7 @@ where
                     SafeStreamRecoveryAction::FallbackToHttp => {
                         enable_cached_websocket_http_fallback(
                             transport_session_id,
-                            base_url,
-                            account_id,
+                            &connection_key,
                         )
                         .await;
                         eprintln!(
@@ -3129,6 +3161,7 @@ async fn stream_chat_once<F, G, H>(
     account_id: Option<&str>,
     transport: CodexTransportMode,
     base_url: Option<&str>,
+    client_version: &str,
     model: &str,
     system_prompt: &str,
     history: &[ChatMessage],
@@ -3180,6 +3213,7 @@ where
             access_token,
             account_id,
             base_url,
+            client_version,
             model,
             history,
             tools,
@@ -3202,6 +3236,7 @@ where
                 access_token,
                 account_id,
                 base_url,
+                client_version,
                 model,
                 history,
                 tools,
@@ -3227,6 +3262,7 @@ async fn stream_chat_http_once<F, G, H>(
     access_token: &str,
     account_id: Option<&str>,
     base_url: Option<&str>,
+    client_version: &str,
     model: &str,
     history: &[ChatMessage],
     tools: &[serde_json::Value],
@@ -3282,7 +3318,7 @@ where
             ("Authorization", "Bearer <token>"),
             ("Content-Type", "application/json"),
             ("originator", CODEX_ORIGINATOR_HEADER_VALUE),
-            ("version", CODEX_CLIENT_VERSION),
+            ("version", client_version),
             (
                 CODEX_BETA_FEATURES_HEADER,
                 REMOTE_COMPACTION_V2_BETA_FEATURE,
@@ -3305,7 +3341,7 @@ where
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .header("originator", CODEX_ORIGINATOR_HEADER_VALUE)
-        .header("version", CODEX_CLIENT_VERSION)
+        .header("version", client_version)
         .header(
             CODEX_BETA_FEATURES_HEADER,
             REMOTE_COMPACTION_V2_BETA_FEATURE,
@@ -3533,6 +3569,7 @@ async fn stream_chat_websocket_once<F, G, H>(
     access_token: &str,
     account_id: Option<&str>,
     base_url: Option<&str>,
+    client_version: &str,
     model: &str,
     history: &[ChatMessage],
     tools: &[serde_json::Value],
@@ -3561,7 +3598,7 @@ where
     let mut resumed_created = None;
     let mut inherited_submission = steering::Submission::default();
     let ws_url = codex_websocket_url(base_url)?;
-    let connection_key = websocket_connection_key(base_url, account_id);
+    let connection_key = websocket_connection_key(base_url, account_id, client_version);
     let (shared_session, mut cached_socket, mut last_response, disable_websockets) =
         match cache_session_id {
             Some(session_id) => {
@@ -3624,6 +3661,7 @@ where
         request_session_id,
         Some(&routing_hint),
         cached_turn_state.as_deref(),
+        client_version,
     )?;
 
     let mut socket = match cached_socket {
@@ -3668,6 +3706,7 @@ where
                     request_session_id,
                     Some(&routing_hint),
                     turn_state.header_value(),
+                    client_version,
                 )?;
                 socket = match connect_codex_websocket(request, turn_state).await? {
                     WebsocketConnectOutcome::Connected(socket) => socket,
@@ -3704,7 +3743,7 @@ where
             ("Content-Type", "application/json"),
             ("OpenAI-Beta", RESPONSES_WEBSOCKETS_V2_BETA_HEADER_VALUE),
             ("originator", CODEX_ORIGINATOR_HEADER_VALUE),
-            ("version", CODEX_CLIENT_VERSION),
+            ("version", client_version),
             (
                 CODEX_BETA_FEATURES_HEADER,
                 REMOTE_COMPACTION_V2_BETA_FEATURE,
@@ -4131,6 +4170,7 @@ where
                 .ok_or("Codex steering has no acceptance")?,
             created: next_created,
             connection_key: connection_key.clone(),
+            client_version: client_version.to_string(),
         });
     } else {
         if submission.rejected {
@@ -4605,10 +4645,9 @@ mod tests {
             search["parameters"]["properties"]["wire_names"]["maxItems"],
             serde_json::json!(8)
         );
-        assert_eq!(
-            search["parameters"]["properties"]["wire_names"]["uniqueItems"],
-            serde_json::json!(true)
-        );
+        assert!(search["parameters"]["properties"]["wire_names"]
+            .get("uniqueItems")
+            .is_none());
         assert!(search["parameters"]["properties"]
             .get("wire_name")
             .is_none());
@@ -5783,6 +5822,7 @@ mod tests {
             Some("session-456"),
             Some("model=gpt-5.4"),
             Some("sticky-turn"),
+            CODEX_CLIENT_VERSION,
         )
         .expect("websocket request");
 
@@ -5983,27 +6023,27 @@ mod tests {
         let session_id = uuid::Uuid::new_v4().to_string();
         let base = Some("http://localhost:8317/v1");
         super::ensure_api_key_session_identity(&session_id, "first-key").await;
-        enable_cached_websocket_http_fallback(Some(&session_id), base, None).await;
+        let key = super::websocket_connection_key(base, None, CODEX_CLIENT_VERSION);
+        enable_cached_websocket_http_fallback(Some(&session_id), &key).await;
         super::ensure_api_key_session_identity(&session_id, "first-key").await;
-        assert!(cached_websocket_http_fallback_enabled(Some(&session_id), base, None).await);
+        assert!(cached_websocket_http_fallback_enabled(Some(&session_id), &key).await);
         super::ensure_api_key_session_identity(&session_id, "second-key").await;
-        assert!(!cached_websocket_http_fallback_enabled(Some(&session_id), base, None).await);
+        assert!(!cached_websocket_http_fallback_enabled(Some(&session_id), &key).await);
         super::invalidate_cached_session(&session_id);
     }
 
     #[tokio::test]
     async fn websocket_http_fallback_is_sticky_for_session() {
         let session_id = format!("fallback-test-{}", uuid::Uuid::new_v4());
-        enable_cached_websocket_http_fallback(Some(&session_id), None, Some("account-1")).await;
+        let key = super::websocket_connection_key(None, Some("account-1"), CODEX_CLIENT_VERSION);
+        enable_cached_websocket_http_fallback(Some(&session_id), &key).await;
 
-        assert!(
-            cached_websocket_http_fallback_enabled(Some(&session_id), None, Some("account-1"))
-                .await
-        );
-        assert!(
-            !cached_websocket_http_fallback_enabled(Some(&session_id), None, Some("account-2"))
-                .await
-        );
+        assert!(cached_websocket_http_fallback_enabled(Some(&session_id), &key).await);
+        let other_account =
+            super::websocket_connection_key(None, Some("account-2"), CODEX_CLIENT_VERSION);
+        assert!(!cached_websocket_http_fallback_enabled(Some(&session_id), &other_account).await);
+        let updated_version = super::websocket_connection_key(None, Some("account-1"), "0.999.0");
+        assert!(!cached_websocket_http_fallback_enabled(Some(&session_id), &updated_version).await);
 
         super::invalidate_cached_session(&session_id);
     }

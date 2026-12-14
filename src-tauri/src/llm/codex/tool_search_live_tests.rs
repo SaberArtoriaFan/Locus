@@ -66,6 +66,7 @@ async fn send(
             &auth.access_token,
             auth.account_id.as_deref(),
             None,
+            &request_client_version(None),
             model,
             history,
             &tools,

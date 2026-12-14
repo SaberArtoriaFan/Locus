@@ -98,7 +98,7 @@ async fn setup() -> (tokio::net::TcpListener, String, String) {
     let session = cached_websocket_session(&sid);
     let mut state = session.lock().await;
     state.prewarm_attempted = true;
-    state.connection_key = Some(websocket_connection_key(Some(&base), None));
+    state.connection_key = Some(websocket_connection_key(Some(&base), None, CODEX_CLIENT_VERSION));
     (listener, base, sid)
 }
 async fn connect(listener: &tokio::net::TcpListener) -> ServerSocket {

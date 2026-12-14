@@ -13,6 +13,50 @@ pub(super) fn uses_lite(model: &str) -> bool {
     model == "gpt-6-astra" || model.starts_with("gpt-6-astra-")
 }
 
+pub(super) fn normalize_tool_schema(tool: &mut Value) {
+    match tool["type"].as_str() {
+        Some("function" | "tool_search") => {
+            if let Some(schema) = tool.get_mut("parameters") {
+                remove_unique_items(schema);
+            }
+        }
+        Some("namespace") => {
+            if let Some(tools) = tool.get_mut("tools").and_then(Value::as_array_mut) {
+                tools.iter_mut().for_each(normalize_tool_schema);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn remove_unique_items(schema: &mut Value) {
+    match schema {
+        Value::Object(schema) => {
+            // The Codex schema compiler rejects this keyword. Only visit
+            // subschemas so a property or example named "uniqueItems" survives.
+            schema.remove("uniqueItems");
+            for (key, value) in schema {
+                match key.as_str() {
+                    "properties" | "patternProperties" | "$defs" | "definitions"
+                    | "dependentSchemas" | "dependencies" => {
+                        if let Some(schemas) = value.as_object_mut() {
+                            schemas.values_mut().for_each(remove_unique_items);
+                        }
+                    }
+                    "items" | "prefixItems" | "additionalItems" | "contains" | "unevaluatedItems"
+                    | "additionalProperties" | "unevaluatedProperties" | "propertyNames"
+                    | "allOf" | "anyOf" | "oneOf" | "not" | "if" | "then" | "else" => {
+                        remove_unique_items(value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Value::Array(schemas) => schemas.iter_mut().for_each(remove_unique_items),
+        _ => {}
+    }
+}
+
 pub(super) fn namespace_tools(tools: Vec<Value>) -> Vec<Value> {
     let mut functions = Vec::new();
     let mut result = Vec::new();

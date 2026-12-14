@@ -538,7 +538,8 @@ async fn interrupted_compaction_preserves_each_attempt_through_http_fallback() {
     assert_eq!(attempts[3]["transport"], "http");
     assert_eq!(attempts[3]["response_id"], "http-success");
     assert_eq!(attempts[3]["error"], Value::Null);
-    assert!(cached_websocket_http_fallback_enabled(Some(&sid), Some(&base), None).await);
+    let key = websocket_connection_key(Some(&base), None, CODEX_CLIENT_VERSION);
+    assert!(cached_websocket_http_fallback_enabled(Some(&sid), &key).await);
     server.await.unwrap();
     invalidate_cached_session(&sid);
 }
@@ -557,7 +558,7 @@ async fn websocket_request_send_is_bounded_when_the_peer_stops_reading() {
     let shared = cached_websocket_session(&sid);
     {
         let mut cache = shared.lock().await;
-        cache.connection_key = Some(websocket_connection_key(Some(base), None));
+        cache.connection_key = Some(websocket_connection_key(Some(base), None, CODEX_CLIENT_VERSION));
         cache.connection = Some(CodexWebsocketStream::new(socket));
     }
     let options = CodexStreamOptions::remote_compaction_v2();
@@ -580,6 +581,7 @@ async fn websocket_request_send_is_bounded_when_the_peer_stops_reading() {
             "token",
             None,
             Some(base),
+            CODEX_CLIENT_VERSION,
             "gpt-6-astra",
             &history,
             &[],

@@ -252,6 +252,11 @@ pub async fn list_codex_available_models(
     .await
 }
 
+pub(super) fn cached_client_version(cache_dir: &Path) -> Option<String> {
+    let cache = load_cache(cache_dir)?;
+    client_version::supported_version(&cache.client_version)
+}
+
 async fn list_models_with_version(
     access_token: &str,
     account_id: Option<&str>,
@@ -600,11 +605,9 @@ fn persist_cache(
 }
 
 fn save_cache(cache_dir: &Path, cache: &CodexModelsCache) -> Result<(), String> {
-    std::fs::create_dir_all(cache_dir)
-        .map_err(|e| format!("Failed to create Codex models cache dir: {e}"))?;
-    let json = serde_json::to_string_pretty(cache)
+    let json = serde_json::to_vec_pretty(cache)
         .map_err(|e| format!("Failed to serialize Codex models cache: {e}"))?;
-    std::fs::write(cache_path(cache_dir), json)
+    crate::config::atomic_write_config(&cache_path(cache_dir), &json)
         .map_err(|e| format!("Failed to write Codex models cache: {e}"))
 }
 

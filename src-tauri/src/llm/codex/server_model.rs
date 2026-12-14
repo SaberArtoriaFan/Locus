@@ -144,6 +144,7 @@ mod tests {
     async fn server_model_http_and_websocket_preserve_headers_and_event_overrides() {
         use super::super::*;
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        const VERSION: &str = "0.999.0";
 
         for websocket in [false, true] {
             for case in 0..3 {
@@ -160,7 +161,8 @@ mod tests {
                     if websocket {
                         let mut ws = tokio_tungstenite::accept_hdr_async_with_config(
                             socket,
-                            move |_: &http::Request<()>, mut response: http::Response<()>| {
+                            move |request: &http::Request<()>, mut response: http::Response<()>| {
+                                assert_eq!(request.headers()["version"], VERSION);
                                 if with_header {
                                     response
                                         .headers_mut()
@@ -179,6 +181,7 @@ mod tests {
                     } else {
                         let mut reader = BufReader::new(&mut socket);
                         let mut length = 0;
+                        let mut version = None;
                         loop {
                             let mut line = String::new();
                             assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
@@ -190,7 +193,11 @@ mod tests {
                             {
                                 length = value.trim().parse::<usize>().unwrap();
                             }
+                            if let Some(value) = line.to_ascii_lowercase().strip_prefix("version:") {
+                                version = Some(value.trim().to_string());
+                            }
                         }
+                        assert_eq!(version.as_deref(), Some(VERSION));
                         reader.read_exact(&mut vec![0; length]).await.unwrap();
                         let body = format!("data: {completed}\n\n");
                         let header = if with_header {
@@ -216,6 +223,7 @@ mod tests {
                         "token",
                         None,
                         Some(&base),
+                        VERSION,
                         "requested",
                         &[],
                         &[],
@@ -243,6 +251,7 @@ mod tests {
                         "token",
                         None,
                         Some(&base),
+                        VERSION,
                         "requested",
                         &[],
                         &[],

@@ -58,6 +58,7 @@ async fn native_web_live_oauth_websocket_accepts_reserved_schema() {
             &auth.access_token,
             auth.account_id.as_deref(),
             None,
+            &codex::request_client_version(None),
             &model,
             &history,
             &tools,
