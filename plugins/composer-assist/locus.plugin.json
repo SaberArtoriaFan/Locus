@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "composer-assist",
+  "name": "输入助手 · Composer Assist",
+  "version": "0.1.0",
+  "compatibility": { "projectIndependent": true },
+  "components": {
+    "composerActions": [
+      {
+        "id": "dictate",
+        "kind": "voiceTyping",
+        "label": "语音输入",
+        "labelEn": "Voice typing"
+      },
+      {
+        "id": "polish",
+        "kind": "rewrite",
+        "label": "优化提示词",
+        "labelEn": "Improve prompt",
+        "instruction": "Rewrite the draft as a clear, concise prompt to an AI assistant. Preserve its original language, voice, intent, questions, constraints, negations, and degree of certainty. Fix obvious dictation errors. Keep code blocks, identifiers, paths, URLs, @mentions, commands and numbers verbatim. Separate goals, constraints and expected results only when helpful. Do not invent requirements, assumptions, deadlines, explanations or context. Never answer the prompt or take action. If already clear, make minimal changes."
+      }
+    ]
+  }
+}
