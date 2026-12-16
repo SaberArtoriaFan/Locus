@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "reply-jump",
+  "name": "回复定位 · Reply Jump",
+  "version": "0.1.0",
+  "compatibility": { "projectIndependent": true },
+  "components": {
+    "composerActions": [
+      {
+        "id": "reply-start",
+        "kind": "jumpToReply",
+        "label": "回到本次回复开头",
+        "labelEn": "Jump to the start of the latest reply"
+      }
+    ]
+  }
+}
