@@ -3,14 +3,13 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { locale, t } from "../../i18n";
 import { ipcInvoke } from "../../services/ipc";
 import type { ChatPluginAction as Action } from "./useChatPluginActions";
-import type { WorkspaceRef } from "../../services/project";
+import RewriteDialog from "./RewriteDialog.vue";
+import { resolveRewrite, rewriteArgs, useRewriteSettings, type RewriteContext } from "./rewriteSettings";
 
-const props = defineProps<{
+const props = defineProps<RewriteContext & {
   actions: Action[];
-  workspaceRef: WorkspaceRef;
   sessionId: string | null;
   draftKey?: string;
-  model: string;
   text: string;
   textarea: () => HTMLTextAreaElement | null;
   disabled?: boolean;
@@ -21,7 +20,17 @@ const notice = ref("");
 const undo = shallowRef<{ before: string; after: string; start: number; end: number } | null>(null);
 let revision = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
-const supported = computed(() => /^(openai\/|openrouter\/|claude_code\/|locus-server\/|[^/]+$)/.test(props.model));
+const { read } = useRewriteSettings();
+const settings = computed(() => new Map(props.actions.filter(a => a.kind === "rewrite")
+  .map(action => [action.key, read(action, props.workspaceRef)])));
+const editing = shallowRef<{ action: Action; draft: ReturnType<typeof capture> } | null>(null);
+
+function rewriteProblem(action: Action) {
+  const target = resolveRewrite(props, settings.value.get(action.key)!);
+  if (!target.available) return t("chat.composerAction.model", target.model);
+  if (!target.validEffort) return t("chat.rewrite.invalidEffort");
+  return "";
+}
 
 function message(text = "") {
   clearTimeout(timer);
@@ -31,14 +40,16 @@ function message(text = "") {
 
 function reset() {
   revision++;
+  editing.value = null;
   pending.value = "";
   undo.value = null;
   message();
 }
 
 watch(() => props.actions, reset, { flush: "sync" });
-watch([() => props.sessionId, () => props.draftKey, () => props.model, () => props.disabled], reset, { flush: "sync" });
+watch([() => props.sessionId, () => props.draftKey, () => props.model, () => props.effort, () => props.disabled], reset, { flush: "sync" });
 watch(() => props.text, text => {
+  editing.value = null;
   if (undo.value?.after !== text) undo.value = null;
   if (pending.value) {
     reset();
@@ -55,9 +66,11 @@ function hint(action: Action) {
   const name = label(action) + " · " + action.pluginName;
   if (action.kind === "voiceTyping") return name + " · " + t("chat.composerAction.voice");
   if (pending.value === action.key) return t("chat.composerAction.discard");
-  if (!supported.value) return t("chat.composerAction.model");
+  const problem = rewriteProblem(action);
+  if (problem) return problem;
   if (!props.text.trim()) return t("chat.composerAction.empty");
-  return name + " · " + t("chat.composerAction.rewrite", props.model);
+  const target = resolveRewrite(props, settings.value.get(action.key)!);
+  return name + " · " + t("chat.composerAction.rewrite", [target.model, target.options.effort].filter(Boolean).join(" · "));
 }
 
 // Use the real input event so attachments, draft persistence and autosizing follow normal typing.
@@ -74,6 +87,31 @@ function restore() {
   replaceRange(el, 0, el.value.length, saved.before);
   el.focus();
   el.setSelectionRange(saved.start, saved.end);
+}
+
+function capture(el: HTMLTextAreaElement) {
+  const { value: before, selectionStart: start, selectionEnd: end } = el;
+  const from = start === end ? 0 : start;
+  const to = start === end ? before.length : end;
+  return { el, before, start, end, from, to, text: before.slice(from, to) };
+}
+
+function configure(action: Action) {
+  const el = props.textarea();
+  if (!el || pending.value || props.disabled) return;
+  message();
+  editing.value = { action, draft: capture(el) };
+}
+
+function apply(draft: ReturnType<typeof capture>, result: string) {
+  const { el, before, start, end, from, to, text } = draft;
+  editing.value = null;
+  if (props.textarea() !== el || el.disabled || el.value !== before) return message(t("chat.composerAction.changed"));
+  if (!result) return message(t("chat.composerAction.failed"));
+  if (result === text.trim()) return message(t("chat.composerAction.same"));
+  const replacement = text.slice(0, text.length - text.trimStart().length) + result + text.slice(text.trimEnd().length);
+  replaceRange(el, from, to, replacement);
+  undo.value = { before, after: el.value, start, end };
 }
 
 async function invoke(action: Action) {
@@ -96,27 +134,17 @@ async function invoke(action: Action) {
     return;
   }
 
-  const before = el.value;
-  const start = el.selectionStart;
-  const end = el.selectionEnd;
-  const from = start === end ? 0 : start;
-  const to = start === end ? before.length : end;
-  const text = before.slice(from, to);
-  if (!text.trim() || !supported.value) return;
+  const draft = capture(el);
+  const { text } = draft;
+  if (!text.trim() || rewriteProblem(action)) return;
   if (Array.from(text).length > 32000) return message(t("chat.composerAction.long"));
   pending.value = action.key;
   try {
-    const result = (await ipcInvoke<string>("composer_rewrite", {
-      workspaceRef: props.workspaceRef, model: props.model, scope: action.scope,
-      pluginId: action.pluginId, actionId: action.id, text,
-    })).trim();
-    if (request !== revision || props.textarea() !== el || el.disabled || el.value !== before) return;
+    const args = rewriteArgs(props, action, settings.value.get(action.key)!, text);
+    const result = (await ipcInvoke<string>("composer_rewrite", args)).trim();
+    if (request !== revision) return;
     pending.value = "";
-    if (!result) return message(t("chat.composerAction.failed"));
-    if (result === text.trim()) return message(t("chat.composerAction.same"));
-    const replacement = text.slice(0, text.length - text.trimStart().length) + result + text.slice(text.trimEnd().length);
-    replaceRange(el, from, to, replacement);
-    undo.value = { before, after: el.value, start, end };
+    apply(draft, result);
   } catch (error) {
     if (request === revision) {
       const reason = (error as { message?: string })?.message;
@@ -138,24 +166,39 @@ async function invoke(action: Action) {
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M3 11h12a6 6 0 0 1 6 6v2"/></svg>
     </button>
-    <button
-      v-for="action in actions" :key="action.key" class="action" type="button"
-      :class="{ working: pending === action.key }"
-      :aria-label="pending === action.key ? t('chat.composerAction.discard') : label(action)"
-      :title="hint(action)" :aria-busy="pending === action.key"
-      :disabled="disabled || (!!pending && pending !== action.key) || (action.kind === 'rewrite' && (!text.trim() || !supported))"
-      @mousedown.prevent @click="invoke(action)"
-    >
-      <svg v-if="pending === action.key" class="spinner" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M21 12a9 9 0 1 1-9-9"/>
-      </svg>
-      <svg v-else-if="action.kind === 'voiceTyping'" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/>
-      </svg>
-      <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m10 4 2.5 7L19 13.5 12.5 16 10 22l-2.5-6L1 13.5 7.5 11zM19 2v6m-3-3h6"/>
-      </svg>
-    </button>
+    <template v-for="action in actions" :key="action.key">
+      <button
+        class="action" type="button"
+        :class="{ working: pending === action.key }"
+        :aria-label="pending === action.key ? t('chat.composerAction.discard') : label(action)"
+        :title="hint(action)" :aria-busy="pending === action.key"
+        :disabled="disabled || (!!pending && pending !== action.key) || (!pending && action.kind === 'rewrite' && (!text.trim() || !!rewriteProblem(action)))"
+        @mousedown.prevent @click="invoke(action)"
+      >
+        <svg v-if="pending === action.key" class="spinner" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-9-9"/>
+        </svg>
+        <svg v-else-if="action.kind === 'voiceTyping'" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/>
+        </svg>
+        <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m10 4 2.5 7L19 13.5 12.5 16 10 22l-2.5-6L1 13.5 7.5 11zM19 2v6m-3-3h6"/>
+        </svg>
+      </button>
+      <button
+        v-if="action.kind === 'rewrite'" class="action configure" type="button"
+        :title="t('chat.rewrite.settings', label(action))" :aria-label="t('chat.rewrite.settings', label(action))"
+        aria-haspopup="dialog" :disabled="disabled || !!pending" @mousedown.prevent @click="configure(action)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </template>
+    <RewriteDialog
+      v-if="editing" :action="editing.action" :title="t('chat.rewrite.settings', label(editing.action))"
+      :context="props" :initial="settings.get(editing.action.key)!" :text="editing.draft.text"
+      :selection="editing.draft.start !== editing.draft.end"
+      @close="editing = null" @apply="apply(editing.draft, $event)"
+    />
   </div>
 </template>
 
@@ -170,6 +213,8 @@ async function invoke(action: Action) {
 .action:disabled { cursor: default; opacity: .45; }
 .action.working, .action.undo { color: var(--accent-color, #8e97ff); }
 .action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.action.configure { width: 17px; margin-left: -5px; }
+.configure svg { width: 14px; height: 14px; }
 .action-notice {
   position: absolute; z-index: 5; bottom: 35px; right: 0; width: max-content;
   max-width: min(300px, 55vw); padding: 6px 10px; font-size: 12px; line-height: 1.5;

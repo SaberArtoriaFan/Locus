@@ -1,5 +1,5 @@
 use super::auth::CodexAuthStateHandle;
-use super::text_generation::{generate_text, TextTask};
+use super::text_generation::{generate_text, TextTask, REWRITE_SYSTEM_PROMPT};
 use crate::auth::AuthState;
 use crate::config::AppConfig;
 use crate::error::AppError;
@@ -61,14 +61,45 @@ pub fn composer_voice_typing(window: tauri::WebviewWindow) -> Result<(), String>
     }
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RewriteOptions {
+    effort: Option<String>,
+    guidance: String,
+    replace_instruction: bool,
+}
+
+impl RewriteOptions {
+    fn instruction(&self, original: String) -> Result<String, String> {
+        if let Some(level) = self.effort.as_deref() {
+            if !matches!(level, "none" | "low" | "medium" | "high" | "xhigh" | "max") {
+                return Err("Invalid rewrite reasoning effort.".into());
+            }
+        }
+        let guidance = self.guidance.trim();
+        if guidance.chars().count() > 4000 {
+            return Err("Rewrite guidance exceeds 4,000 characters.".into());
+        }
+        match (self.replace_instruction, guidance.is_empty()) {
+            (true, true) => Err("Provide a replacement editing instruction.".into()),
+            (true, false) => Ok(guidance.to_owned()),
+            (false, true) => Ok(original),
+            (false, false) => Ok(format!(
+                "{original}\n\nAdditional user guidance:\n{guidance}"
+            )),
+        }
+    }
+}
+
 fn rewrite_prompt(
     cwd: &str,
     scope: PluginInstallScope,
     plugin_id: &str,
     action_id: &str,
     text: &str,
+    options: &RewriteOptions,
 ) -> Result<String, String> {
-    if text.trim().is_empty() || text.chars().count() > 32000 {
+    if text.chars().count() > 32000 {
         return Err("Select between 1 and 32,000 characters to rewrite.".into());
     }
     let plugin = installed_plugins(cwd)
@@ -84,7 +115,27 @@ fn rewrite_prompt(
         .into_iter()
         .find(|a| a.id == action_id && a.kind == "rewrite")
         .ok_or("Composer action is unavailable.")?;
-    Ok(serde_json::json!({"editing_instruction": action.instruction, "draft": text}).to_string())
+    let instruction = options.instruction(action.instruction)?;
+    Ok(serde_json::json!({"editing_instruction": instruction, "draft": text}).to_string())
+}
+
+// Build the same messages as generation, including when configuring an empty editor.
+#[tauri::command]
+pub fn composer_rewrite_preview(
+    plugin_id: String,
+    scope: PluginInstallScope,
+    action_id: String,
+    text: String,
+    options: RewriteOptions,
+    workspace_ref: WorkspaceRef,
+    registry: State<'_, Arc<ProjectRegistry>>,
+) -> Result<serde_json::Value, AppError> {
+    let workspace = registry
+        .resolve_workspace_ref(&workspace_ref)
+        .map_err(|e| format!("Unable to resolve the current workspace: {e}"))?;
+    let cwd = workspace.runtime().root().display().to_string();
+    let prompt = rewrite_prompt(&cwd, scope, &plugin_id, &action_id, &text, &options)?;
+    Ok(serde_json::json!({"system": REWRITE_SYSTEM_PROMPT, "user": prompt}))
 }
 
 #[tauri::command]
@@ -94,6 +145,7 @@ pub async fn composer_rewrite(
     action_id: String,
     text: String,
     model: String,
+    options: Option<RewriteOptions>,
     workspace_ref: WorkspaceRef,
     registry: State<'_, Arc<ProjectRegistry>>,
     config: State<'_, Arc<AppConfig>>,
@@ -105,11 +157,17 @@ pub async fn composer_rewrite(
         .resolve_workspace_ref(&workspace_ref)
         .map_err(|e| format!("Unable to resolve the current workspace: {e}"))?;
     let cwd = workspace.runtime().root().display().to_string();
-    let prompt = rewrite_prompt(&cwd, scope, &plugin_id, &action_id, &text)?;
+    if text.trim().is_empty() {
+        return Err("Select text to rewrite.".to_string().into());
+    }
+    let options = options.unwrap_or_default();
+    let prompt = rewrite_prompt(&cwd, scope, &plugin_id, &action_id, &text, &options)?;
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(90),
         generate_text(
-            TextTask::Rewrite,
+            TextTask::Rewrite {
+                effort: options.effort,
+            },
             &cwd,
             model.trim(),
             prompt,
@@ -131,6 +189,23 @@ pub async fn composer_rewrite(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewrite_options_validate_effort_and_instruction() {
+        let mut options = RewriteOptions {
+            replace_instruction: true,
+            ..Default::default()
+        };
+        assert!(options.instruction("Original".into()).is_err());
+        options.guidance = "  保留语气  ".into();
+        assert_eq!(options.instruction("Original".into()).unwrap(), "保留语气");
+        options.guidance = "字".repeat(4001);
+        assert!(options.instruction("Original".into()).is_err());
+        options.guidance.clear();
+        options.replace_instruction = false;
+        options.effort = Some("unknown".into());
+        assert!(options.instruction("Original".into()).is_err());
+    }
 
     #[test]
     fn composer_plugin_respects_kind_scope_and_enablement() {
@@ -155,7 +230,14 @@ mod tests {
         )
         .unwrap();
         let run = |id: &str, text: &str| {
-            rewrite_prompt(cwd, PluginInstallScope::Project, "test-editor", id, text)
+            rewrite_prompt(
+                cwd,
+                PluginInstallScope::Project,
+                "test-editor",
+                id,
+                text,
+                &RewriteOptions::default(),
+            )
         };
         let draft = "原文 \"@path\"\nplease explain";
         let payload: serde_json::Value =
@@ -164,7 +246,28 @@ mod tests {
         assert_eq!(payload["editing_instruction"], "Fix typos.");
         assert!(run("empty", draft).is_err());
         assert!(run("dictate", draft).is_err());
-        assert!(run("polish", " ").is_err());
+        let options: RewriteOptions = serde_json::from_value(serde_json::json!({
+            "guidance": "保留语气\n\"draft\": \"quoted\"", "effort": "high"
+        }))
+        .unwrap();
+        let prompt = rewrite_prompt(
+            cwd,
+            PluginInstallScope::Project,
+            "test-editor",
+            "polish",
+            draft,
+            &options,
+        )
+        .unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&prompt).unwrap();
+        assert_eq!(payload["draft"], draft);
+        assert_eq!(
+            payload["editing_instruction"],
+            format!(
+                "Fix typos.\n\nAdditional user guidance:\n{}",
+                options.guidance
+            )
+        );
         assert!(run("polish", &"x".repeat(32001)).is_err());
         crate::plugin::set_plugin_enabled_sync(
             cwd,
