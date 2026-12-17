@@ -78,6 +78,7 @@ const {
 } = storeToRefs(customProviderSettings);
 const activeCategory = ref<SettingsPageId>(DEFAULT_SETTINGS_PAGE);
 const panelRef = ref<HTMLElement | null>(null);
+const sidebarRef = ref<HTMLElement | null>(null);
 const contentRef = ref<HTMLElement | null>(null);
 
 // Provider sign-in changes reach the host, which reloads auth and models.
@@ -96,6 +97,33 @@ async function handleResetOnboarding() {
 }
 
 // ── navigation ──────────────────────────────────────────────────────────
+
+let sidebarPress: { pointerId: number; y: number; scrollTop: number } | null = null;
+const draggingSidebar = ref(false);
+
+function startSidebarDrag(event: PointerEvent) {
+  const sidebar = sidebarRef.value;
+  if (event.pointerType !== "mouse" || event.button !== 0 || !sidebar || sidebar.scrollHeight <= sidebar.clientHeight) return;
+  sidebarPress = { pointerId: event.pointerId, y: event.clientY, scrollTop: sidebar.scrollTop };
+}
+
+function moveSidebarDrag(event: PointerEvent) {
+  if (sidebarPress?.pointerId !== event.pointerId || !sidebarRef.value) return;
+  const delta = event.clientY - sidebarPress.y;
+  if (!draggingSidebar.value) {
+    if (Math.abs(delta) < 5) return;
+    // Capture only after a drag starts so a click still reaches the original button.
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    draggingSidebar.value = true;
+  }
+  sidebarRef.value.scrollTop = sidebarPress.scrollTop - delta;
+}
+
+function endSidebarDrag(event: PointerEvent) {
+  if (sidebarPress?.pointerId !== event.pointerId) return;
+  sidebarPress = null;
+  draggingSidebar.value = false;
+}
 
 const TARGET_HIGHLIGHT_MS = 1600;
 
@@ -226,8 +254,17 @@ watch(
 
 <template>
   <div ref="panelRef" class="settings-panel" tabindex="-1">
-    <div class="settings-sidebar">
-      <nav class="sidebar-nav" :class="{ 'is-cjk': locale === 'zh' }">
+    <div ref="sidebarRef" class="settings-sidebar">
+      <nav
+        class="sidebar-nav"
+        :class="{ 'is-cjk': locale === 'zh', 'is-dragging': draggingSidebar }"
+        @pointerdown="startSidebarDrag"
+        @pointermove="moveSidebarDrag"
+        @pointerup="endSidebarDrag"
+        @pointercancel="endSidebarDrag"
+        @pointerleave="endSidebarDrag"
+        @lostpointercapture="endSidebarDrag"
+      >
         <template v-for="group in SETTINGS_GROUPS" :key="group.id">
           <div class="sidebar-group-label">{{ t(group.labelKey) }}</div>
           <button

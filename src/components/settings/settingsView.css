@@ -4,12 +4,12 @@
 .settings-panel .settings-sidebar {
   width: 160px;
   min-width: 140px;
-  display: flex;
-  flex-direction: column;
   border-right: 1px solid var(--border-color);
   background: var(--sidebar-bg);
   flex-shrink: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .settings-panel .sidebar-nav {
@@ -17,6 +17,12 @@
   flex-direction: column;
   gap: 2px;
   padding: 12px 8px 8px;
+  user-select: none;
+}
+
+.settings-panel .sidebar-nav.is-dragging,
+.settings-panel .sidebar-nav.is-dragging .sidebar-item {
+  cursor: grabbing;
 }
 
 .settings-panel .sidebar-group-label {
