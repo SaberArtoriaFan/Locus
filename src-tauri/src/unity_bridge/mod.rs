@@ -4109,9 +4109,11 @@ async fn send_property_tree_message_with_legacy_alias(
     legacy_type: &str,
     request: &serde_json::Value,
 ) -> Result<String, String> {
-    match send_property_tree_message(project_path, canonical_type, request).await {
+    // Avoid carrying the entire transport/retry future up the property tree.
+    let send = |kind| Box::pin(send_property_tree_message(project_path, kind, request));
+    match send(canonical_type).await {
         Err(error) if error.contains("unknown message type:") => {
-            send_property_tree_message(project_path, legacy_type, request).await
+            send(legacy_type).await
         }
         result => result,
     }

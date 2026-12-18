@@ -20027,14 +20027,15 @@ impl AgentInstance {
                 .await
             },
             || {
-                Self::execute_unity_property_tree_read_default(
+                // Keep the live Unity read state out of the enclosing tool future.
+                Box::pin(Self::execute_unity_property_tree_read_default(
                     app_handle,
                     working_dir,
                     asset_db,
                     args,
                     &path,
                     hierarchy_fields,
-                )
+                ))
             },
         )
         .await
