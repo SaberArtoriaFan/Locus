@@ -1875,6 +1875,7 @@ pub fn run() {
             commands::plugin_registry_fetch_plugin,
             commands::plugin_registry_fetch_description,
             commands::plugin_list_installed,
+            commands::plugin_settings,
             commands::plugin_inspector_drawer_packages,
             commands::plugin_install_from_path,
             commands::plugin_install_from_registry,

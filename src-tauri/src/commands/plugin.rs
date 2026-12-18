@@ -3716,6 +3716,15 @@ pub async fn plugin_registry_fetch_description(
 }
 
 #[tauri::command]
+pub async fn plugin_settings(
+    plugin_id: String,
+    action: String,
+    values: Option<serde_json::Value>,
+) -> Result<Option<serde_json::Value>, String> {
+    crate::mcp::manager::plugin_settings(&plugin_id, &action, values).await
+}
+
+#[tauri::command]
 pub async fn plugin_list_installed(
     workspace_ref: Option<WorkspaceRef>,
     workspace_registry: State<'_, Arc<ProjectRegistry>>,

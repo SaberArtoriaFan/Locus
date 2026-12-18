@@ -246,6 +246,58 @@ pub fn wire_tool_names() -> Vec<String> {
     snapshot.iter().map(|t| t.wire_name.clone()).collect()
 }
 
+fn plugin_binding(config: &McpServerConfig) -> Option<&str> {
+    if !config.enabled || config.transport != config::McpTransport::Stdio {
+        return None;
+    }
+    config.env.get("LOCUS_PLUGIN_ID").map(String::as_str)
+}
+
+fn active_plugin(id: &str) -> bool {
+    use crate::plugin::{
+        installed_plugins, normalize_plugin_id, plugin_enabled_for_scope, PluginInstallScope,
+    };
+    normalize_plugin_id(id).as_deref() == Ok(id)
+        && installed_plugins("")
+            .iter()
+            .any(|p| p.id == id && p.scope == PluginInstallScope::App)
+        && plugin_enabled_for_scope("", id, PluginInstallScope::App)
+}
+
+pub(crate) async fn plugin_settings(
+    id: &str,
+    action: &str,
+    values: Option<Value>,
+) -> Result<Option<Value>, String> {
+    if !matches!(action, "get" | "save" | "reset" | "probe") {
+        return Err("Unknown settings action".into());
+    }
+    let client = {
+        let entries = registry().lock().await;
+        let mut matches = entries
+            .values()
+            .filter(|entry| plugin_binding(&entry.config) == Some(id));
+        let Some(entry) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err("Multiple settings providers for this plugin".into());
+        }
+        entry.client.clone()
+    };
+    if !active_plugin(id) {
+        return Ok(None);
+    }
+    client
+        .request(
+            "locus/settings",
+            Some(json!({ "action": action, "values": values })),
+            Duration::from_secs(10),
+        )
+        .await
+        .map(Some)
+}
+
 pub fn resolve_wire_tool(name: &str) -> Option<McpWireTool> {
     let snapshot = wire_snapshot().lock().unwrap_or_else(|p| p.into_inner());
     snapshot.iter().find(|t| t.wire_name == name).cloned()
