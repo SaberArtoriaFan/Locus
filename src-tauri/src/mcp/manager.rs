@@ -298,6 +298,25 @@ pub(crate) async fn plugin_settings(
         .map(Some)
 }
 
+// No provider-specific settings or tool names enter the agent prompt.
+pub(crate) async fn context_provider(wire_name: &str) -> Option<String> {
+    let target = resolve_wire_tool(wire_name)?;
+    let id = {
+        let entries = registry().lock().await;
+        let id = plugin_binding(&entries.get(&target.server_id)?.config)?;
+        if entries
+            .values()
+            .filter(|e| plugin_binding(&e.config) == Some(id))
+            .count()
+            != 1
+        {
+            return None;
+        }
+        id.to_owned()
+    };
+    active_plugin(&id).then_some(id)
+}
+
 pub fn resolve_wire_tool(name: &str) -> Option<McpWireTool> {
     let snapshot = wire_snapshot().lock().unwrap_or_else(|p| p.into_inner());
     snapshot.iter().find(|t| t.wire_name == name).cloned()
@@ -559,6 +578,16 @@ pub async fn call_tool(
     arguments: Value,
     cancel: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> Result<McpCallOutcome, String> {
+    let result = call_tool_raw(wire_name, arguments, cancel, None).await?;
+    render_tool_call_result(&result)
+}
+
+pub(crate) async fn call_tool_raw(
+    wire_name: &str,
+    arguments: Value,
+    cancel: Option<tokio::sync::watch::Receiver<bool>>,
+    context: Option<(&str, Value)>,
+) -> Result<Value, String> {
     let target = resolve_wire_tool(wire_name).ok_or_else(|| {
         format!("Unknown MCP tool '{wire_name}'. Run mcp_reload to refresh the tool list.")
     })?;
@@ -608,6 +637,11 @@ pub async fn call_tool(
             }
         }
         let entry = entries.get(&target.server_id).expect("just ensured");
+        if let Some((id, _)) = &context {
+            if plugin_binding(&entry.config) != Some(*id) {
+                return Err("Plugin binding changed during call".into());
+            }
+        }
         (
             entry.client.clone(),
             Duration::from_millis(entry.config.call_timeout_ms),
@@ -619,22 +653,20 @@ pub async fn call_tool(
     }
     let (client, timeout, tool_name) = acquire;
 
-    let result = client
-        .request_cancellable(
-            "tools/call",
-            Some(json!({ "name": tool_name, "arguments": arguments })),
-            timeout,
-            cancel,
-        )
-        .await?;
-    render_tool_call_result(&result)
+    let mut params = json!({ "name": tool_name, "arguments": arguments });
+    if let Some((_, context)) = context {
+        params["_meta"] = json!({ "locus/knowledge": context });
+    }
+    client
+        .request_cancellable("tools/call", Some(params), timeout, cancel)
+        .await
 }
 
 /// Flattens an MCP tools/call result into agent-facing text plus image
 /// attachments. Text content concatenates; images ride the session's native
 /// image channel (Anthropic tool_result blocks / OpenAI follow-up content);
 /// `structuredContent` is appended as JSON when present.
-fn render_tool_call_result(result: &Value) -> Result<McpCallOutcome, String> {
+pub(crate) fn render_tool_call_result(result: &Value) -> Result<McpCallOutcome, String> {
     let mut parts: Vec<String> = Vec::new();
     let mut images: Vec<crate::session::models::ImageData> = Vec::new();
     if let Some(content) = result.get("content").and_then(Value::as_array) {

@@ -12,6 +12,7 @@ mod compaction;
 mod dangerous_command;
 mod multi_agent;
 mod plan_policy;
+mod plugin_context;
 mod prompt_context;
 mod read_file;
 mod subagent_contract;
@@ -16277,7 +16278,7 @@ impl AgentInstance {
                 return Self::interrupted_tool_result();
             }
             let cancel_rx = self.cancel_waiter();
-            match crate::mcp::manager::call_tool(&tc.name, args.clone(), Some(cancel_rx)).await {
+            match Box::pin(self.call_plugin_tool(app_handle, &tc.name, args.clone(), cancel_rx)).await {
                 Ok(outcome) => {
                     if outcome.images.is_empty() {
                         ExecutedToolResult::from_tool_result(ToolResult {
