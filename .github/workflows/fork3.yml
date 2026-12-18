@@ -1,0 +1,66 @@
+name: Locus Fork 3 Windows package
+on:
+  push:
+    branches: [codex/release-build-fork3]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      LOCUS_BUILD_EDITION: public
+      LOCUS_VERIFY_FRONTEND: '1'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_INCREMENTAL: 'false'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '256'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 787902f66a611b53ff90fa0fa2ff6030d60092e2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Restore unchanged runtimes from Fork 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL --retry 3 https://github.com/SaberArtoriaFan/Locus/releases/download/v0.9.3-fork.2/Locus-v0.9.3-fork.2-windows-x64-setup.exe -o "$env:RUNNER_TEMP/old.exe"
+          if ((Get-FileHash "$env:RUNNER_TEMP/old.exe").Hash -ne 'af51b4a14f273a8aa66d17e6fe0a6a677017bc74748f8aaaf215b0cf85e1302b') { throw 'Unexpected installer hash' }
+          7z x "$env:RUNNER_TEMP/old.exe" "-o$env:RUNNER_TEMP/old" -y
+          if ($LASTEXITCODE) { throw 'Extraction failed' }
+          New-Item -ItemType Directory -Force src-tauri/gen
+          foreach ($name in 'managed-python','managed-git','ort-runtime','gh-runtime','compile-server') {
+            Copy-Item "$env:RUNNER_TEMP/old/$name" "src-tauri/gen/$name" -Recurse
+          }
+          Copy-Item "$env:RUNNER_TEMP/old/licenses/third_party" 'src-tauri/gen/licenses-bundle' -Recurse
+          foreach ($name in 'locus_unity','locus_blender','skills/graphics-debugger/runtime') {
+            New-Item -ItemType Directory -Force $name
+            Copy-Item "$env:RUNNER_TEMP/old/$name/*" $name -Recurse -Force
+          }
+          git restore --worktree -- locus_unity locus_blender skills
+          '{"build":{"beforeBuildCommand":"bun run build"}}' | Set-Content "$env:RUNNER_TEMP/overlay.json" -Encoding utf8NoBOM
+      - run: bun install --frozen-lockfile
+      - name: Build public client
+        run: |
+          rustc --version
+          node node_modules/@tauri-apps/cli/tauri.js build --bundles nsis --config src-tauri/tauri.with_embed_python_git.conf.json --config "$env:RUNNER_TEMP/overlay.json" -- --locked
+      - name: Verify installer
+        run: |
+          $file = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          $dir = "$env:RUNNER_TEMP/verify"
+          7z x $file.FullName "-o$dir" -y
+          if ($LASTEXITCODE) { throw 'Invalid bundle' }
+          if ((Get-FileHash "$dir/locus.exe").Hash -ne (Get-FileHash src-tauri/target/release/locus.exe).Hash) { throw 'Binary mismatch' }
+          (Get-FileHash $file.FullName).Hash | Set-Content "$($file.DirectoryName)/installer.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Locus-windows-x64
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/installer.sha256
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
