@@ -53,7 +53,10 @@ jobs:
           $dir = "$env:RUNNER_TEMP/verify"
           7z x $file.FullName "-o$dir" -y
           if ($LASTEXITCODE) { throw 'Invalid bundle' }
-          if ((Get-FileHash "$dir/locus.exe").Hash -ne (Get-FileHash src-tauri/target/release/locus.exe).Hash) { throw 'Binary mismatch' }
+          python -c "from pathlib import Path; import hashlib; a=Path('src-tauri/target/release/locus.exe').read_bytes(); assert a.count(b'__TAURI_BUNDLE_TYPE_VAR_UNK')==1; print(hashlib.sha256(a.replace(b'__TAURI_BUNDLE_TYPE_VAR_UNK',b'__TAURI_BUNDLE_TYPE_VAR_NSS')).hexdigest())" | Set-Content "$($file.DirectoryName)/expected.sha256"
+          if ($LASTEXITCODE) { throw 'Missing Tauri marker' }
+          $expected = Get-Content "$($file.DirectoryName)/expected.sha256"
+          if ((Get-FileHash "$dir/locus.exe").Hash -ne $expected) { throw 'NSIS payload mismatch' }
           (Get-FileHash $file.FullName).Hash | Set-Content "$($file.DirectoryName)/installer.sha256"
       - uses: actions/upload-artifact@v4
         with:
@@ -61,6 +64,7 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*-setup.exe
             src-tauri/target/release/bundle/nsis/installer.sha256
+            src-tauri/target/release/bundle/nsis/expected.sha256
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
