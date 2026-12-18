@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide";
 import type { IconNode } from "lucide";
+import PluginSettingsPanel from "./PluginSettingsPanel.vue";
 import { locale, t } from "../i18n";
 import { normalizeAppError } from "../services/errors";
 import { useResizablePanel } from "../composables/useResizablePanel";
@@ -2363,6 +2364,11 @@ onUnmounted(() => {
         </section>
 
         <section class="plugin-detail-scroll">
+          <PluginSettingsPanel
+            v-if="selectedInstalledPlugin.scope === 'app' && selectedInstalledPlugin.enabled"
+            :key="selectedInstalledPlugin.id"
+            :plugin-id="selectedInstalledPlugin.id"
+          />
           <div class="plugin-detail-section">
             <div class="plugin-detail-label">{{ t("plugin.dependency.title") }}</div>
             <div v-if="selectedInstalledPlugin.dependencies?.project?.length" class="plugin-dependency-list">
