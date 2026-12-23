@@ -2365,8 +2365,8 @@ onUnmounted(() => {
 
         <section class="plugin-detail-scroll">
           <PluginSettingsPanel
-            v-if="selectedInstalledPlugin.scope === 'app' && selectedInstalledPlugin.enabled"
-            :key="selectedInstalledPlugin.id"
+            v-if="selectedInstalledPlugin.scope === 'app'"
+            :key="JSON.stringify([selectedInstalledPlugin.id, selectedInstalledPlugin.enabled])"
             :plugin-id="selectedInstalledPlugin.id"
           />
           <div class="plugin-detail-section">

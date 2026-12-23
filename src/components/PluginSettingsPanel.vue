@@ -22,6 +22,13 @@ type Settings = {
   status?: string;
   probe?: boolean;
 };
+type Unavailable = {
+  settingsUnavailable: true;
+  pluginEnabled: boolean;
+  serverEnabled: boolean;
+  serverName: string;
+};
+const unavailable = ref<Unavailable>();
 const props = defineProps<{ pluginId: string }>();
 const zh = computed(() => locale.value === "zh");
 const panel = ref<Settings>();
@@ -36,9 +43,14 @@ async function request(action: "get" | "save" | "probe") {
   busy.value = true;
   error.value = notice.value = "";
   try {
-    const data = await ipcInvoke<Settings | null>("plugin_settings", {
+    const data = await ipcInvoke<Settings | Unavailable | null>("plugin_settings", {
       pluginId: props.pluginId, action, values: action === "save" ? values.value : null,
     });
+    unavailable.value = undefined;
+    if (data && "settingsUnavailable" in data) {
+      unavailable.value = data;
+      return;
+    }
     if (!data) {
       if (action !== "get") throw Error(zh.value ? "请检查 MCP 连接" : "Check MCP connection");
       return;
@@ -56,7 +68,7 @@ onMounted(() => request("get"));
 </script>
 
 <template>
-  <form v-if="panel || error" class="plugin-preferences" @submit.prevent="request('save')">
+  <form v-if="panel || error || unavailable" class="plugin-preferences" @submit.prevent="request('save')">
     <div class="heading">
       <strong>{{ zh ? "插件设置" : "Plugin settings" }}</strong>
       <button v-if="panel?.probe" type="button" :disabled="busy" @click="request('probe')">
@@ -65,6 +77,19 @@ onMounted(() => request("get"));
       <button v-if="!panel" type="button" :disabled="busy" @click="request('get')">
         {{ zh ? "重试" : "Retry" }}
       </button>
+    </div>
+    <div v-if="unavailable" class="hint" role="status">
+      <p v-if="!unavailable.pluginEnabled">
+        {{ zh ? "此插件已停用。请先在本页启用插件。" : "This plugin is disabled. Enable it on this page." }}
+      </p>
+      <p v-if="!unavailable.serverEnabled">
+        {{ zh ? `请前往「设置 → MCP 服务器」启用 ${unavailable.serverName}，然后重试。`
+          : `Enable ${unavailable.serverName} in Settings → MCP Servers, then retry.` }}
+      </p>
+      <p v-else-if="unavailable.pluginEnabled">
+        {{ zh ? `${unavailable.serverName} 尚未连接。请在「设置 → MCP 服务器」检查连接，然后重试。`
+          : `${unavailable.serverName} is disconnected. Check Settings → MCP Servers, then retry.` }}
+      </p>
     </div>
     <template v-if="panel">
       <div v-if="panel.stats?.length" class="stats">
@@ -93,7 +118,7 @@ onMounted(() => request("get"));
         </div>
       </fieldset>
     </template>
-    <div class="actions">
+    <div v-if="panel || error" class="actions">
       <span role="status" :class="{ error: !!error }">{{ error || notice || (dirty && panel ? (zh ? "尚未保存" : "Unsaved changes") : "") }}</span>
       <template v-if="panel">
         <button type="button" :disabled="busy" @click="values = { ...panel.defaults }; notice = error = ''">
@@ -108,6 +133,8 @@ onMounted(() => request("get"));
 <style scoped>
 .plugin-preferences { font-size:12px; color:var(--text-color); border-bottom:1px solid var(--border-color); padding-bottom:14px; }
 .heading,.actions,.stats { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.hint { color:var(--text-secondary); line-height:1.6; }
+.hint p { margin:6px 0 0; }
 .heading { justify-content:space-between; font-size:14px; }
 .stats { margin:10px 0; color:var(--text-secondary); column-gap:16px; font-variant-numeric:tabular-nums; }
 fieldset { min-width:0; padding:0; border:0; margin:16px 0; }

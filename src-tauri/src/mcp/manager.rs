@@ -264,6 +264,23 @@ fn active_plugin(id: &str) -> bool {
         && plugin_enabled_for_scope("", id, PluginInstallScope::App)
 }
 
+fn settings_provider<'a>(
+    servers: &'a [McpServerConfig],
+    id: &str,
+) -> Result<Option<&'a McpServerConfig>, String> {
+    let bound = servers.iter().filter(|server| {
+        server.transport == config::McpTransport::Stdio
+            && server.env.get("LOCUS_PLUGIN_ID").map(String::as_str) == Some(id)
+    });
+    let disabled = bound.clone().find(|server| !server.enabled);
+    let mut enabled = bound.filter(|server| server.enabled);
+    let first = enabled.next();
+    if enabled.next().is_some() {
+        return Err("Multiple settings providers for this plugin".into());
+    }
+    Ok(first.or(disabled))
+}
+
 pub(crate) async fn plugin_settings(
     id: &str,
     action: &str,
@@ -272,22 +289,29 @@ pub(crate) async fn plugin_settings(
     if !matches!(action, "get" | "save" | "reset" | "probe") {
         return Err("Unknown settings action".into());
     }
-    let client = {
-        let entries = registry().lock().await;
-        let mut matches = entries
-            .values()
-            .filter(|entry| plugin_binding(&entry.config) == Some(id));
-        let Some(entry) = matches.next() else {
-            return Ok(None);
-        };
-        if matches.next().is_some() {
-            return Err("Multiple settings providers for this plugin".into());
-        }
-        entry.client.clone()
-    };
-    if !active_plugin(id) {
+    // Disabled servers are absent from the live registry. Use the saved
+    // binding for diagnostics only, never to start a process or return its env.
+    let servers = config::load_servers();
+    let Some(server) = settings_provider(&servers, id)? else {
         return Ok(None);
-    }
+    };
+    let enabled = active_plugin(id);
+    let client = if enabled && server.enabled {
+        let entries = registry().lock().await;
+        entries.get(&server.id)
+            .filter(|entry| plugin_binding(&entry.config) == Some(id) && !entry.client.is_dead())
+            .map(|entry| entry.client.clone())
+    } else {
+        None
+    };
+    let Some(client) = client else {
+        return Ok((action == "get").then(|| json!({
+            "settingsUnavailable": true,
+            "pluginEnabled": enabled,
+            "serverEnabled": server.enabled,
+            "serverName": server.name,
+        })));
+    };
     client
         .request(
             "locus/settings",
@@ -1063,6 +1087,20 @@ pub fn kill_all_for_exit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_binding_reports_disabled_servers_without_selecting_unrelated_ones() {
+        let mut servers: Vec<McpServerConfig> = serde_json::from_value(json!([
+            {"id":"old","name":"Old","enabled":false,"env":{"LOCUS_PLUGIN_ID":"example"}},
+            {"id":"other","name":"Other","env":{"LOCUS_PLUGIN_ID":"plain"}}
+        ])).unwrap();
+        assert!(settings_provider(&servers, "missing").unwrap().is_none());
+        assert!(!settings_provider(&servers, "example").unwrap().unwrap().enabled);
+        servers[1].env.insert("LOCUS_PLUGIN_ID".into(), "example".into());
+        assert_eq!(settings_provider(&servers, "example").unwrap().unwrap().id, "other");
+        servers[0].enabled = true;
+        assert!(settings_provider(&servers, "example").is_err());
+    }
 
     #[test]
     fn wire_tool_name_prefixes_and_sanitizes() {

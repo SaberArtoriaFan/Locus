@@ -23,6 +23,28 @@ describe("PluginSettingsPanel", () => {
     app.unmount();
   });
 
+  it("explains both disabled switches and supports retry after reconnecting", async () => {
+    const root = document.createElement("div");
+    const blocked = { settingsUnavailable: true, serverName: "WorkBuddy", pluginEnabled: false, serverEnabled: false };
+    invoke.mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce({ ...blocked, pluginEnabled: true, serverEnabled: true })
+      .mockResolvedValueOnce({ values: {}, defaults: {}, groups: [] });
+    const app = createApp(PluginSettingsPanel, { pluginId: "workbuddy-auto" });
+    app.mount(root);
+    await settle();
+    expect(root.textContent).toContain("启用插件");
+    expect(root.textContent).toContain("MCP 服务器」启用 WorkBuddy");
+    expect(root.querySelector("button[type=submit]")).toBeNull();
+    root.querySelector("button")!.click();
+    await settle();
+    expect(root.textContent).toContain("WorkBuddy 尚未连接");
+    root.querySelector("button")!.click();
+    await settle();
+    expect(root.textContent).toContain("保存设置");
+    expect(root.textContent).not.toContain("尚未连接");
+    app.unmount();
+  });
+
   it("keeps unsaved edits during a probe and persists only on submit", async () => {
     const root = document.createElement("div");
     const data = {
