@@ -1,6 +1,6 @@
 [package]
 name = "locus-remote"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Locus Remote: phone client for a paired Locus desktop"
