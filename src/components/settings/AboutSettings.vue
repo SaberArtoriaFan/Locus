@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import fork from "../../fork.json";
 import { locale, t } from "../../i18n";
+import { hasTauriWindowRuntime } from "../../services/tauriRuntime";
+import { useNotificationStore } from "../../stores/notification";
 import { useAppUpdateStore } from "../../stores/appUpdate";
 import type { AppUpdateChannel } from "../../types";
 import BaseButton from "../ui/BaseButton.vue";
@@ -9,7 +13,20 @@ import BaseSegmented, { type SegmentedOption } from "../ui/BaseSegmented.vue";
 const APP_NAME = "Locus";
 const ORGANIZATION = "FarLocus";
 const CONTACT_EMAIL = "open@farlocus.com";
+const UPSTREAM_URL = `https://github.com/${fork.upstream}`;
+const FORK_URL = `https://github.com/${fork.owner}/${APP_NAME}`;
 const appUpdateStore = useAppUpdateStore();
+const notifications = useNotificationStore();
+
+async function openRepository(event: MouseEvent, url: string) {
+  if (!hasTauriWindowRuntime()) return;
+  event.preventDefault();
+  try {
+    await openUrl(url);
+  } catch {
+    notifications.addNotice("warning", t("settings.about.openFailed", url));
+  }
+}
 
 const updateChannelOptions = computed<SegmentedOption[]>(() => [
   {
@@ -87,8 +104,29 @@ async function selectUpdateChannel(value: string) {
           <dd class="about-value">{{ ORGANIZATION }}</dd>
         </div>
         <div class="about-row">
+          <dt class="about-label">{{ t("settings.about.upstream") }}</dt>
+          <dd class="about-value">
+            <a :href="UPSTREAM_URL" target="_blank" rel="noopener noreferrer"
+               @click="openRepository($event, UPSTREAM_URL)">{{ fork.upstream }}</a>
+          </dd>
+        </div>
+        <div class="about-row">
           <dt class="about-label">{{ t("settings.about.contact") }}</dt>
           <dd class="about-value mono">{{ CONTACT_EMAIL }}</dd>
+        </div>
+        <div class="about-row about-fork">
+          <dt class="about-label">{{ t("settings.about.forkVersion") }}</dt>
+          <dd class="about-value about-version-value">
+            <span>{{ fork.owner }} fork</span>
+            <span class="mono">{{ fork.version }}</span>
+          </dd>
+        </div>
+        <div class="about-row">
+          <dt class="about-label">{{ t("settings.about.forkRepository") }}</dt>
+          <dd class="about-value">
+            <a :href="FORK_URL" target="_blank" rel="noopener noreferrer"
+               @click="openRepository($event, FORK_URL)">{{ FORK_URL }}</a>
+          </dd>
         </div>
         <div class="about-row">
           <dt class="about-label">{{ t("settings.about.versionSource") }}</dt>
@@ -166,7 +204,7 @@ async function selectUpdateChannel(value: string) {
 
 .about-row {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 16px;
   align-items: baseline;
 }
@@ -190,6 +228,17 @@ async function selectUpdateChannel(value: string) {
 .about-value .mono {
   font-family: var(--font-mono-identifier);
   word-break: break-all;
+}
+
+.about-fork {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.about-value a {
+  color: var(--accent-color, var(--text-color));
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
 }
 
 .about-version-value {
