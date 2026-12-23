@@ -93,11 +93,11 @@
     },
     {
       "path": "src/services/project.ts",
-      "bytes": 10893
+      "bytes": 11066
     },
     {
       "path": "src/stores/workspaceContext.ts",
-      "bytes": 26532
+      "bytes": 26606
     },
     {
       "path": "src/services/workspaceEventHub.ts",
@@ -509,11 +509,11 @@
     },
     {
       "path": "src/language/en.json",
-      "bytes": 382232
+      "bytes": 387365
     },
     {
       "path": "src/language/zh.json",
-      "bytes": 372339
+      "bytes": 377438
     },
     {
       "path": "src/services/asset.ts",
@@ -597,7 +597,7 @@
     },
     {
       "path": "src/types.ts",
-      "bytes": 92393
+      "bytes": 88945
     }
   ]
 }

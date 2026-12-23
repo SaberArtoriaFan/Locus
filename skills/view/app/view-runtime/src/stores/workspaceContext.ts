@@ -212,6 +212,7 @@ export const useWorkspaceContextStore = defineStore("workspaceContext", () => {
     }
     const checkout: WorkspaceCheckoutDescriptor = {
       knowledgeEnabled: runtime.knowledgeEnabled,
+      sessionScopeId: runtime.sessionScopeId ?? existing?.sessionScopeId,
       checkoutId: runtime.checkoutId,
       projectId: runtime.projectId,
       root: runtime.root,

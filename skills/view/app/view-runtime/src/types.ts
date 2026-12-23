@@ -675,7 +675,7 @@ export interface AgentModelPreference {
   effort: EffortLevel;
 }
 
-export type EffortLevel = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export type EffortLevel = "none" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
 export type ThinkingLevel = EffortLevel;
 export type ModelRecommendation = "small" | "large";
 
@@ -1217,6 +1217,7 @@ export interface WorkspaceExecutionLockBlocker {
   runId: string;
   mode: "path_write" | "write" | string;
   heldMs: number;
+  taskLabel?: string | null;
   tools: string[];
 }
 
