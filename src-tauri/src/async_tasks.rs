@@ -831,6 +831,14 @@ impl AsyncTaskManager {
         }
     }
 
+    pub(crate) fn has_notifications(&self, session_id: &str) -> bool {
+        self.notifications
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(session_id)
+            .is_some_and(|queue| !queue.is_empty())
+    }
+
     pub fn take_notifications(&self, session_id: &str) -> Vec<String> {
         self.notifications
             .lock()

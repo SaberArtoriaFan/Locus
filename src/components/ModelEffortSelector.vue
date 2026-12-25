@@ -166,16 +166,36 @@ const levels = computed<LevelOption[]>(() => {
     high: { value: "high", label: "High", desc: t("thinking.level.high") },
     xhigh: { value: "xhigh", label: "XHigh", desc: t("thinking.level.xhigh") },
     max: { value: "max", label: "Max", desc: t("thinking.level.max") },
-    ultra: { value: "ultra", label: "Ultra", desc: t("thinking.level.ultra") },
     persistent: { value: "persistent", label: "Persistent", desc: t("thinking.level.persistent") },
   };
   const values: EffortLevel[] = props.efforts?.length
     ? props.efforts
     : ["none", "low", "medium", "high", "xhigh", "max"];
-  return values.map((value) => defs[value]);
+  return values.map((value) => defs[value]).filter(Boolean);
 });
 
-const ultraActive = computed(() => props.effortSupported && props.effort === "ultra");
+const ordinaryLevels = computed(() => levels.value.filter((level) => level.value !== "persistent"));
+const persistentActive = computed(() => props.effort === "persistent");
+const previousEffort = ref<{ model: string; effort: EffortLevel } | null>(null);
+
+function togglePersistent() {
+  if (!persistentActive.value) {
+    previousEffort.value = { model: props.selectedId, effort: props.effort };
+    emit("selectEffort", "persistent");
+    return;
+  }
+  const previous = previousEffort.value;
+  const candidates = [previous?.model === props.selectedId ? previous.effort : null,
+    selectedModel.value?.defaultEffort, "medium", "high"];
+  for (const candidate of candidates) {
+    const restored = ordinaryLevels.value.find((level) => level.value === candidate);
+    if (restored) {
+      emit("selectEffort", restored.value);
+      return;
+    }
+  }
+  emit("selectEffort", ordinaryLevels.value[0]?.value ?? "medium");
+}
 const currentLevel = computed(() =>
   levels.value.find((level) => level.value === props.effort) ?? levels.value[0],
 );
@@ -199,7 +219,6 @@ function levelColor(level: EffortLevel) {
     case "medium": return "var(--thinking-medium, #d69e2e)";
     case "high": return "var(--thinking-high, #dd6b20)";
     case "xhigh": return "var(--thinking-xhigh, #c05621)";
-    case "ultra":
     case "persistent":
     case "max": return "var(--thinking-xhigh, #c05621)";
     default: return "var(--text-secondary)";
@@ -385,7 +404,7 @@ function onClickOutside(event: MouseEvent) {
             <div class="model-effort-section-label">{{ t("thinking.selector.title") }}</div>
             <template v-if="effortSupported">
               <button
-                v-for="level in levels"
+                v-for="level in ordinaryLevels"
                 :key="level.value"
                 type="button"
                 class="model-effort-option ui-select-none"
@@ -399,12 +418,23 @@ function onClickOutside(event: MouseEvent) {
             </template>
             <div class="model-effort-divider"></div>
             <button
+              v-if="effortSupported && efforts?.includes('persistent')"
+              type="button"
+              class="model-effort-option model-effort-persistent ui-select-none"
+              :class="{ active: persistentActive }"
+              :aria-pressed="persistentActive"
+              :title="t('thinking.level.persistent')"
+              :disabled="disabled || worktreeBusy"
+              @click="togglePersistent"
+            >
+              <span class="model-effort-option-name">Persistent</span>
+            </button>
+            <button
               type="button"
               class="model-effort-option model-effort-multi-agent ui-select-none"
-              :class="{ active: ultraActive || multiAgentEnabled }"
-              :aria-pressed="ultraActive || multiAgentEnabled === true"
-              :title="ultraActive ? t('thinking.level.ultra') : undefined"
-              :disabled="disabled || worktreeBusy || ultraActive"
+              :class="{ active: multiAgentEnabled }"
+              :aria-pressed="multiAgentEnabled === true"
+              :disabled="disabled || worktreeBusy"
               @click="emit('selectMultiAgent', !multiAgentEnabled)"
             >
               <span class="model-effort-option-name">Multi-Agent</span>

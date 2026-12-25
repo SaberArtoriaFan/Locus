@@ -11,6 +11,7 @@ import {
 } from "../services/sessionStreamEventHub";
 import * as toolCollapseTrace from "../services/toolCollapseTrace";
 import { preloadEmbeddedChatSession, useEmbeddedChatSession } from "../composables/useEmbeddedChatSession";
+import { setSettingValue } from "../composables/useSettingsStore";
 
 const mocks = vi.hoisted(() => ({
   loadSession: vi.fn(),
@@ -266,6 +267,53 @@ describe("embedded chat session distribution", () => {
       publishSessionStreamEvent({ event: { type: "claudeCodePhase", sessionId: "native-phase", runId: "native-run", phase: "thinking" }, source: { ...source, streamRevision: 3 } });
       expect(native.claudeCodePhase.value).toBeNull();
     } finally { app.unmount(); }
+  });
+
+  it("uses the default only for fresh sessions and sends explicit overrides", async () => {
+    const key = "agent.newSession.multiAgentEnabled";
+    await setSettingValue(key, true);
+    mocks.chat
+      .mockResolvedValueOnce({ sessionId: "multi-agent-new", runId: "run-new" })
+      .mockResolvedValueOnce({ sessionId: "multi-agent-override", runId: "run-override" });
+    mocks.loadSession.mockImplementation(async (id: string) => ({
+      id, title: id, sessionType: "chat", parentSessionId: null, lastMultiAgentEnabled: false,
+      createdAt: 1, updatedAt: 1, messages: [], pendingInputs: [],
+    }));
+    let fresh!: ReturnType<typeof useEmbeddedChatSession>;
+    let saved!: ReturnType<typeof useEmbeddedChatSession>;
+    const app = createApp(defineComponent({
+      setup() {
+        const common = {
+          workspaceRef: { checkoutId: "multi-default", expectedGeneration: 1 },
+          selectedModelId: "model-a",
+          buildRequest: (text: string) => ({ text }),
+        };
+        fresh = useEmbeddedChatSession({ ...common, sessionKey: "multi-default-new" });
+        saved = useEmbeddedChatSession({ ...common, sessionKey: "multi-default-old", initialSessionId: "multi-default-off" });
+        return () => h("div");
+      },
+    }));
+    app.mount(document.createElement("div"));
+    try {
+      await vi.waitFor(() => expect(saved.isLoading.value).toBe(false));
+      expect(saved.sessionMultiAgentEnabled.value).toBe(false);
+      expect(fresh.sessionMultiAgentEnabled.value).toBe(true);
+      await fresh.send({ text: "Use the default" });
+      expect(mocks.chat).toHaveBeenLastCalledWith(expect.objectContaining({ multiAgentEnabled: true }));
+      fresh.resetSession();
+      fresh.setExecutionSelection({ multiAgentEnabled: false });
+      await fresh.send({ text: "Only this session" });
+      expect(mocks.chat).toHaveBeenLastCalledWith(expect.objectContaining({ multiAgentEnabled: false }));
+      fresh.resetSession();
+      expect(fresh.sessionMultiAgentEnabled.value).toBe(true);
+      await setSettingValue(key, false);
+      expect(fresh.sessionMultiAgentEnabled.value).toBe(true);
+      fresh.resetSession();
+      expect(fresh.sessionMultiAgentEnabled.value).toBe(false);
+    } finally {
+      app.unmount();
+      await setSettingValue(key, false);
+    }
   });
 
   it("restores multi agent per session, synchronizes it, and forwards it to each run", async () => {

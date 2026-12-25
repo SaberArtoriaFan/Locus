@@ -490,8 +490,22 @@ pub(super) struct CodexReasoning {
     pub updates: bool,
 }
 
-pub(crate) fn supports_ultra(model: &str) -> bool {
-    request_reasoning(model, Some("ultra")).effort.is_some()
+/// Decode the retired preset when loading a session, without rewriting historical requests.
+pub(crate) fn restore_selection(
+    model: Option<&str>, effort: Option<String>, multi_agent: Option<bool>,
+) -> (Option<String>, Option<bool>) {
+    if effort.as_deref() != Some("ultra") {
+        return (effort, multi_agent);
+    }
+    let Some(model) = model.filter(|id| id.starts_with("openai/")) else {
+        return (None, multi_agent);
+    };
+    let resolved = request_reasoning(model, Some("ultra")).effort.unwrap_or("xhigh");
+    (Some(resolved.to_owned()), Some(true))
+}
+
+pub(crate) fn supports_persistent(model: &str) -> bool {
+    request_reasoning(super::codex::protocol_model_name(model), Some("persistent")).effort == Some("disabled")
 }
 
 pub(super) fn request_reasoning(model: &str, level: Option<&str>) -> CodexReasoning {
@@ -525,7 +539,7 @@ fn resolve_reasoning(
         ),
         None => super::openai_reasoning::reasoning_effort_for_model(model, Some(value)).is_some(),
     };
-    // Ultra and Persistent are Codex presets, never literal Responses efforts.
+    // Legacy Ultra sessions can still be replayed. New catalogs hide this alias.
     const ORDINARY: &[&str] = &["max", "xhigh", "high", "medium", "low", "minimal", "none"];
     let effort = match requested.as_str() {
         "persistent" if supports("persistent") => Some("disabled"),
@@ -620,7 +634,7 @@ fn remote_model_to_available(model: CodexRemoteModel, is_default: bool) -> Codex
         .into_iter()
         .filter_map(|level| {
             let effort = level.effort.trim().to_string();
-            (!effort.is_empty()).then_some(effort)
+            (!effort.is_empty() && effort != "ultra").then_some(effort)
         })
         .collect();
 
@@ -628,7 +642,7 @@ fn remote_model_to_available(model: CodexRemoteModel, is_default: bool) -> Codex
         id: format!("openai/{slug}"),
         name,
         provider: "openai_codex".to_string(),
-        default_effort: model.default_reasoning_level,
+        default_effort: model.default_reasoning_level.filter(|level| level != "ultra"),
         supported_efforts,
         additional_speed_tiers,
         effective_context_window,
@@ -695,7 +709,8 @@ mod refresh_tests;
 mod tests {
     use super::{
         cached_context_limits, codex_models_endpoint, load_cache, persist_cache,
-        remote_models_to_available, resolve_context_limits, resolve_reasoning, CodexModelsCache,
+        remote_models_to_available, resolve_context_limits, resolve_reasoning, restore_selection,
+        supports_persistent, CodexModelsCache,
         CodexReasoningLevel, CodexRemoteModel, CodexServiceTier,
         CODEX_CLIENT_VERSION,
     };
@@ -724,6 +739,17 @@ mod tests {
             auto_compact_token_limit: None,
             effective_context_window_percent: 95,
         }
+    }
+
+    #[test]
+    fn persistent_selection_and_retired_ultra_restore_independently() {
+        let model = Some("openai/gpt-6.3-astra");
+        assert_eq!(restore_selection(model, Some("ultra".into()), Some(false)),
+            (Some("xhigh".into()), Some(true)));
+        assert_eq!(restore_selection(model, Some("persistent".into()), Some(false)),
+            (Some("persistent".into()), Some(false)));
+        assert!(supports_persistent("openai/gpt-6.3-astra"));
+        assert!(!supports_persistent("openai/gpt-6-astra"));
     }
 
     #[test]
@@ -812,6 +838,7 @@ mod tests {
         let models = remote_models_to_available(vec![model]);
         assert_eq!(models[0].id, "openai/gpt-6-astra");
         assert_eq!(models[0].default_effort.as_deref(), Some("low"));
+        assert!(!models[0].supported_efforts.iter().any(|e| e == "ultra"));
         assert_eq!(models[0].additional_speed_tiers, vec!["fast"]);
         assert_eq!(models[0].effective_context_window, Some(258_400));
     }

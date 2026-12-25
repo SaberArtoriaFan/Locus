@@ -274,6 +274,8 @@ define_settings! {
         Kind::enumeration(&["remember", "workspace", "fixed"], "remember"), boot = true;
     AGENT_NEW_SESSION_DEFAULT_AGENT_ID: String = "agent.newSession.defaultAgentId",
         Kind::text(128, ""), boot = true;
+    AGENT_NEW_SESSION_MULTI_AGENT_ENABLED: bool = "agent.newSession.multiAgentEnabled",
+        Kind::bool(false), boot = true;
     AGENT_TOOL_LOADING_MODE: String = "agent.tools.loadingMode",
         Kind::Enum {
             values: &["native", "metaTool", "direct"],
@@ -806,7 +808,8 @@ mod tests {
     #[test]
     fn frontend_preferences_are_cached_for_the_first_frame() {
         for def in DEFINITIONS {
-            const FRONTEND_PREFIXES: [&str; 6] = [
+            const FRONTEND_PREFIXES: [&str; 7] = [
+                "agent.newSession.",
                 "appearance.",
                 "chat.",
                 "shortcuts.",

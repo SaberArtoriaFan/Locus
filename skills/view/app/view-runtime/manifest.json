@@ -5,39 +5,39 @@
   "files": [
     {
       "path": "src/components/view/viewEditorState.ts",
-      "bytes": 873
+      "bytes": 889
     },
     {
       "path": "src/composables/useWorkspaceEventScope.ts",
-      "bytes": 412
+      "bytes": 422
     },
     {
       "path": "src/services/debugConsole.ts",
-      "bytes": 15103
+      "bytes": 15357
     },
     {
       "path": "src/services/frontendSdk.ts",
-      "bytes": 10020
+      "bytes": 10165
     },
     {
       "path": "src/services/unityRenderer.ts",
-      "bytes": 9511
+      "bytes": 9665
     },
     {
       "path": "src/services/unityRenderLayout.ts",
-      "bytes": 4480
+      "bytes": 4542
     },
     {
       "path": "src/components/unity-renderer/UnityRenderSurface.vue",
-      "bytes": 2543
+      "bytes": 2592
     },
     {
       "path": "src/services/viewDocuments.ts",
-      "bytes": 10951
+      "bytes": 11129
     },
     {
       "path": "src/document/markdownProperties.ts",
-      "bytes": 5214
+      "bytes": 5309
     },
     {
       "path": "src/services/knowledge.ts",
@@ -45,59 +45,59 @@
     },
     {
       "path": "src/services/frontendWorkbench.ts",
-      "bytes": 1092
+      "bytes": 1120
     },
     {
       "path": "src/services/frontendExecution.ts",
-      "bytes": 5454
+      "bytes": 5533
     },
     {
       "path": "src/components/view/viewHostRegistry.ts",
-      "bytes": 809
+      "bytes": 830
     },
     {
       "path": "src/components/view/viewExecutionScope.ts",
-      "bytes": 10496
+      "bytes": 10682
     },
     {
       "path": "src/components/view/viewHostApi.ts",
-      "bytes": 20516
+      "bytes": 20959
     },
     {
       "path": "src/components/view/viewAutomation.ts",
-      "bytes": 20816
+      "bytes": 21371
     },
     {
       "path": "src/components/view/viewCompilation.ts",
-      "bytes": 5112
+      "bytes": 5215
     },
     {
       "path": "src/components/view/viewCompilationTypes.ts",
-      "bytes": 1026
+      "bytes": 1056
     },
     {
       "path": "src/components/view/viewCompilationCore.ts",
-      "bytes": 4855
+      "bytes": 4944
     },
     {
       "path": "src/components/view/viewCompilation.worker.ts",
-      "bytes": 549
+      "bytes": 557
     },
     {
       "path": "src/components/view/ViewRuntimeHost.vue",
-      "bytes": 13906
+      "bytes": 14126
     },
     {
       "path": "src/components/view/viewPackageDiagnostics.ts",
-      "bytes": 3010
+      "bytes": 3102
     },
     {
       "path": "src/services/project.ts",
-      "bytes": 11066
+      "bytes": 11439
     },
     {
       "path": "src/stores/workspaceContext.ts",
-      "bytes": 26606
+      "bytes": 27337
     },
     {
       "path": "src/services/workspaceEventHub.ts",
@@ -105,111 +105,111 @@
     },
     {
       "path": "src/services/windowEventInterests.ts",
-      "bytes": 8487
+      "bytes": 8700
     },
     {
       "path": "src/services/windowEventTransport.ts",
-      "bytes": 870
+      "bytes": 891
     },
     {
       "path": "src/components/view/viewRuntime.ts",
-      "bytes": 87698
+      "bytes": 89942
     },
     {
       "path": "src/components/view/viewCompiler.ts",
-      "bytes": 8744
+      "bytes": 9026
     },
     {
       "path": "src/components/view/viewSfcCompiler.ts",
-      "bytes": 3920
+      "bytes": 4052
     },
     {
       "path": "src/components/view/viewPackageFiles.ts",
-      "bytes": 1326
+      "bytes": 1362
     },
     {
       "path": "src/components/view/viewHostPreview.ts",
-      "bytes": 8127
+      "bytes": 8453
     },
     {
       "path": "src/components/link-board/index.ts",
-      "bytes": 136
+      "bytes": 138
     },
     {
       "path": "src/components/link-board/linkBoardTypes.ts",
-      "bytes": 170
+      "bytes": 180
     },
     {
       "path": "src/components/link-board/LinkBoard.vue",
-      "bytes": 7362
+      "bytes": 7507
     },
     {
       "path": "src/components/canvas/index.ts",
-      "bytes": 379
+      "bytes": 392
     },
     {
       "path": "src/components/canvas/canvasTypes.ts",
-      "bytes": 1428
+      "bytes": 1499
     },
     {
       "path": "src/components/canvas/canvasStyles.ts",
-      "bytes": 2186
+      "bytes": 2286
     },
     {
       "path": "src/components/canvas/LocusCanvasView.ts",
-      "bytes": 26062
+      "bytes": 26790
     },
     {
       "path": "src/components/graph/index.ts",
-      "bytes": 1850
+      "bytes": 1920
     },
     {
       "path": "src/components/graph/graphTypes.ts",
-      "bytes": 26800
+      "bytes": 27561
     },
     {
       "path": "src/components/graph/graphController.ts",
-      "bytes": 1401
+      "bytes": 1448
     },
     {
       "path": "src/components/graph/graphLayout.ts",
-      "bytes": 12182
+      "bytes": 12551
     },
     {
       "path": "src/components/graph/graphStyles.ts",
-      "bytes": 15239
+      "bytes": 15908
     },
     {
       "path": "src/components/graph/graphImage.ts",
-      "bytes": 17939
+      "bytes": 18421
     },
     {
       "path": "src/components/graph/LocusGraphView.ts",
-      "bytes": 44114
+      "bytes": 45309
     },
     {
       "path": "src/components/table/index.ts",
-      "bytes": 725
+      "bytes": 748
     },
     {
       "path": "src/components/table/serializedTable.ts",
-      "bytes": 8077
+      "bytes": 8335
     },
     {
       "path": "src/components/table/SerializedTableView.vue",
-      "bytes": 25799
+      "bytes": 26601
     },
     {
       "path": "src/components/icons/LucideIcon.vue",
-      "bytes": 1353
+      "bytes": 1408
     },
     {
       "path": "src/components/icons/unityAssetIcons.ts",
-      "bytes": 7223
+      "bytes": 7448
     },
     {
       "path": "src/components/asset/AssetTextViewer.vue",
-      "bytes": 4424
+      "bytes": 4579
     },
     {
       "path": "src/components/diff/BinaryPreviewHost.vue",
@@ -221,39 +221,39 @@
     },
     {
       "path": "src/components/model-preview/ModelViewer.vue",
-      "bytes": 11065
+      "bytes": 11454
     },
     {
       "path": "src/components/model-preview/modelFormat.ts",
-      "bytes": 1607
+      "bytes": 1645
     },
     {
       "path": "src/components/model-preview/modelPreviewEngine.ts",
-      "bytes": 17613
+      "bytes": 18107
     },
     {
       "path": "src/components/diff/RasterBinaryPreview.vue",
-      "bytes": 20174
+      "bytes": 20234
     },
     {
       "path": "src/components/diff/UnityHierarchyPane.vue",
-      "bytes": 13088
+      "bytes": 13301
     },
     {
       "path": "src/components/diff/UnityInspectorPane.vue",
-      "bytes": 23527
+      "bytes": 23656
     },
     {
       "path": "src/components/diff/UnityInspectorFieldTree.vue",
-      "bytes": 22621
+      "bytes": 22858
     },
     {
       "path": "src/components/diff/OptimizedPanelRenderer.vue",
-      "bytes": 5686
+      "bytes": 5695
     },
     {
       "path": "src/components/diff/ParticleSystemPanelRenderer.vue",
-      "bytes": 8889
+      "bytes": 8920
     },
     {
       "path": "src/components/diff/fieldUtils.ts",
@@ -261,7 +261,7 @@
     },
     {
       "path": "src/components/diff/inspectorPanelDisplay.ts",
-      "bytes": 2555
+      "bytes": 2566
     },
     {
       "path": "src/components/diff/particleSystemSemantic.ts",
@@ -289,23 +289,23 @@
     },
     {
       "path": "src/components/property-field/index.ts",
-      "bytes": 97
+      "bytes": 99
     },
     {
       "path": "src/components/property-field/propertyField.ts",
-      "bytes": 3131
+      "bytes": 3214
     },
     {
       "path": "src/components/property-field/PropertyField.vue",
-      "bytes": 9325
+      "bytes": 9480
     },
     {
       "path": "src/components/ui/BaseContextMenu.vue",
-      "bytes": 7827
+      "bytes": 8127
     },
     {
       "path": "src/composables/useWindowSurface.ts",
-      "bytes": 713
+      "bytes": 727
     },
     {
       "path": "src/components/unity/index.ts",
@@ -321,23 +321,23 @@
     },
     {
       "path": "src/components/unity/UnityBoundsField.vue",
-      "bytes": 5327
+      "bytes": 5525
     },
     {
       "path": "src/components/unity/UnityColorField.vue",
-      "bytes": 3164
+      "bytes": 3305
     },
     {
       "path": "src/components/unity/UnityColorHdrField.vue",
-      "bytes": 5026
+      "bytes": 5225
     },
     {
       "path": "src/components/unity/UnityCurveField.vue",
-      "bytes": 6710
+      "bytes": 6933
     },
     {
       "path": "src/components/unity/UnityEnumField.vue",
-      "bytes": 2638
+      "bytes": 2734
     },
     {
       "path": "src/components/unity/UnityFlagsField.vue",
@@ -345,11 +345,11 @@
     },
     {
       "path": "src/components/unity/UnityGradientField.vue",
-      "bytes": 7078
+      "bytes": 7298
     },
     {
       "path": "src/components/unity/UnityLayerMaskField.vue",
-      "bytes": 868
+      "bytes": 908
     },
     {
       "path": "src/components/unity/UnityNumberField.vue",
@@ -357,7 +357,7 @@
     },
     {
       "path": "src/components/unity/UnityObjectReferenceField.vue",
-      "bytes": 26539
+      "bytes": 27427
     },
     {
       "path": "src/components/unity/UnityPropertyDraw.vue",
@@ -373,15 +373,15 @@
     },
     {
       "path": "src/components/unity/UnityPropertyList.vue",
-      "bytes": 30657
+      "bytes": 31077
     },
     {
       "path": "src/components/unity/unityPropertyList.ts",
-      "bytes": 5098
+      "bytes": 5199
     },
     {
       "path": "src/components/unity/useUnityPropertyListDrop.ts",
-      "bytes": 4293
+      "bytes": 4356
     },
     {
       "path": "src/components/unity/UnityVectorField.vue",
@@ -389,39 +389,39 @@
     },
     {
       "path": "src/components/unity/UnityPropertyScope.vue",
-      "bytes": 1030
+      "bytes": 1052
     },
     {
       "path": "src/components/unity/UnityPropertyField.vue",
-      "bytes": 2403
+      "bytes": 2445
     },
     {
       "path": "src/components/unity/unityPropertyScope.ts",
-      "bytes": 3019
+      "bytes": 3074
     },
     {
       "path": "src/components/unity/unityPropertyResources.ts",
-      "bytes": 8247
+      "bytes": 8386
     },
     {
       "path": "src/services/propertyReadCoordinator.ts",
-      "bytes": 3144
+      "bytes": 3197
     },
     {
       "path": "src/services/propertyObjectData.ts",
-      "bytes": 16994
+      "bytes": 17266
     },
     {
       "path": "src/components/unity/unityPropertyBinding.ts",
-      "bytes": 35721
+      "bytes": 36594
     },
     {
       "path": "src/components/unity/unityPropertyEditingContext.ts",
-      "bytes": 1190
+      "bytes": 1209
     },
     {
       "path": "src/components/unity-preview/index.ts",
-      "bytes": 411
+      "bytes": 413
     },
     {
       "path": "src/components/unity-preview/unityObjectPreview.ts",
@@ -429,11 +429,11 @@
     },
     {
       "path": "src/components/unity-preview/UnityObjectEditorPanel.vue",
-      "bytes": 17333
+      "bytes": 17339
     },
     {
       "path": "src/components/unity-preview/UnityObjectIdentity.vue",
-      "bytes": 9550
+      "bytes": 9601
     },
     {
       "path": "src/components/unity-preview/UnityObjectPreview.vue",
@@ -441,11 +441,11 @@
     },
     {
       "path": "src/components/ui/BaseButton.vue",
-      "bytes": 2006
+      "bytes": 2012
     },
     {
       "path": "src/components/ui/InputUnit.vue",
-      "bytes": 2196
+      "bytes": 2266
     },
     {
       "path": "src/components/ui/BaseCheckbox.vue",
@@ -465,19 +465,19 @@
     },
     {
       "path": "src/components/ui/floatingPosition.ts",
-      "bytes": 631
+      "bytes": 656
     },
     {
       "path": "src/composables/useUnityAssetDropTarget.ts",
-      "bytes": 4016
+      "bytes": 4146
     },
     {
       "path": "src/composables/useUnityReferenceDragSource.ts",
-      "bytes": 11403
+      "bytes": 11735
     },
     {
       "path": "src/composables/resizeObserver.ts",
-      "bytes": 2253
+      "bytes": 2328
     },
     {
       "path": "src/composables/useSelectionLock.ts",
@@ -489,31 +489,31 @@
     },
     {
       "path": "src/i18n.ts",
-      "bytes": 5119
+      "bytes": 5285
     },
     {
       "path": "src/composables/useSettingsStore.ts",
-      "bytes": 14442
+      "bytes": 14847
     },
     {
       "path": "src/composables/settingsLegacy.ts",
-      "bytes": 10766
+      "bytes": 11012
     },
     {
       "path": "src/composables/keyboardShortcutCore.ts",
-      "bytes": 4370
+      "bytes": 4512
     },
     {
       "path": "src/services/settings.ts",
-      "bytes": 2814
+      "bytes": 2902
     },
     {
       "path": "src/language/en.json",
-      "bytes": 387365
+      "bytes": 387660
     },
     {
       "path": "src/language/zh.json",
-      "bytes": 377438
+      "bytes": 377705
     },
     {
       "path": "src/services/asset.ts",
@@ -525,15 +525,15 @@
     },
     {
       "path": "src/services/refGraph.ts",
-      "bytes": 486
+      "bytes": 502
     },
     {
       "path": "src/services/view.ts",
-      "bytes": 21907
+      "bytes": 22639
     },
     {
       "path": "src/services/unity.ts",
-      "bytes": 26388
+      "bytes": 26424
     },
     {
       "path": "src/services/unitySerializedProperty.ts",
@@ -541,23 +541,23 @@
     },
     {
       "path": "src/services/unityAssets.ts",
-      "bytes": 14575
+      "bytes": 14821
     },
     {
       "path": "src/services/unityAssetBatch.ts",
-      "bytes": 3153
+      "bytes": 3216
     },
     {
       "path": "src/services/unityYamlProperty.ts",
-      "bytes": 2572
+      "bytes": 2602
     },
     {
       "path": "src/services/unityPropertyApi.ts",
-      "bytes": 11606
+      "bytes": 11805
     },
     {
       "path": "src/services/propertyEditQueue.ts",
-      "bytes": 1668
+      "bytes": 1707
     },
     {
       "path": "src/services/unityObjectDrawer.ts",
@@ -573,31 +573,31 @@
     },
     {
       "path": "src/services/unityPropertyPath.ts",
-      "bytes": 8836
+      "bytes": 9093
     },
     {
       "path": "src/services/unityValueEditorWindow.ts",
-      "bytes": 6838
+      "bytes": 7029
     },
     {
       "path": "src/services/startupPerf.ts",
-      "bytes": 2885
+      "bytes": 2981
     },
     {
       "path": "src/services/errors.ts",
-      "bytes": 3880
+      "bytes": 3957
     },
     {
       "path": "src/services/ipc.ts",
-      "bytes": 1143
+      "bytes": 1155
     },
     {
       "path": "src/services/locusRuntime.ts",
-      "bytes": 5811
+      "bytes": 5995
     },
     {
       "path": "src/types.ts",
-      "bytes": 88945
+      "bytes": 92438
     }
   ]
 }

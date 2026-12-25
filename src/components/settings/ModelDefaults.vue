@@ -68,7 +68,6 @@ const effortLabels: Record<EffortLevel, string> = {
   high: "High",
   xhigh: "XHigh",
   max: "Max",
-  ultra: "Ultra",
   persistent: "Persistent",
 };
 
@@ -109,7 +108,7 @@ function effortOptions(agentId: string): DropdownOption[] {
   const [first, ...others] = knownAllowedModels(agentId);
   const values = first
     ? (first.supportedEfforts ?? []).filter((level) =>
-      others.every((model) => (model.supportedEfforts ?? []).includes(level)))
+      effortLevels.includes(level) && others.every((model) => (model.supportedEfforts ?? []).includes(level)))
     : effortLevels;
   return [
     { value: "", label: t("settings.models.subagentEffortDefault") },

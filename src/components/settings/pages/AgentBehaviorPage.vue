@@ -62,6 +62,7 @@ const toolLoadingDescription = computed(() =>
       teleport
       @update:model-value="updateDefaultAgent"
     />
+    <SettingRow setting-key="agent.newSession.multiAgentEnabled" />
   </SettingsSection>
 
   <SettingsSection

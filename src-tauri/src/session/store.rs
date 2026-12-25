@@ -5845,6 +5845,9 @@ impl SessionStore {
         // single SQLite connection first so unrelated lightweight reads do not
         // wait behind that CPU work.
         drop(conn);
+        let (last_effort, last_multi_agent_enabled) = crate::llm::codex_models::restore_selection(
+            last_model_id.as_deref(), last_effort, last_multi_agent_enabled,
+        );
         let messages = normalize_messages_for_display(&raw_messages);
 
         Ok(SessionDetail {
@@ -5916,6 +5919,9 @@ impl SessionStore {
         let user_message_ids = Self::get_session_user_message_ids_with_conn(&conn, id)?;
         let default_materialization_epoch=Self::default_materialization_epoch_with_conn(&conn,id,default_checkout_id.as_deref())?;
         drop(conn);
+        let (last_effort, last_multi_agent_enabled) = crate::llm::codex_models::restore_selection(
+            last_model_id.as_deref(), last_effort, last_multi_agent_enabled,
+        );
 
         let mut messages = normalize_messages_for_display(&raw_page.messages);
         Self::defer_tool_result_images_for_display(&mut messages);

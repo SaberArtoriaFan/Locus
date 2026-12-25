@@ -152,7 +152,10 @@ impl AgentInstance {
             .resumed_subagent
             .as_ref()
             .map(|info| info.effort.clone())
-            .unwrap_or_else(|| self.resolve_subagent_effort(subagent_type));
+            .unwrap_or_else(|| self.resolve_subagent_effort(subagent_type))
+            // A child may run on another provider. It must not start its own
+            // 24-hour turn or outlive the parent's budget by inheritance.
+            .filter(|effort| effort != "persistent");
         let fast_mode = self
             .resumed_subagent
             .as_ref()

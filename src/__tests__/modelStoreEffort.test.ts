@@ -270,12 +270,12 @@ describe("useModelStore OpenAI effort mapping", () => {
     }]);
     await modelStore.loadCodexAvailableModels();
 
-    expect(modelStore.availableEfforts).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(modelStore.availableEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(modelStore.effectiveCodexFastMode).toBe(true);
     expect(modelStore.codexModels[0].contextWindow).toBe(258_400);
   });
 
-  it("accepts both advertised GPT-6.3 presets without enabling them on other models", async () => {
+  it("hides retired Ultra and limits Persistent to supported models", async () => {
     useAuthStore().codexAuthenticated = true;
     const store = useModelStore();
     modelServiceMocks.getCodexAvailableModels.mockResolvedValue([
@@ -286,9 +286,7 @@ describe("useModelStore OpenAI effort mapping", () => {
     ]);
     await store.loadCodexAvailableModels();
     store.selectModel("openai/gpt-6.3-astra");
-    expect(store.availableEfforts).toEqual(["low", "max", "ultra", "persistent"]);
-    store.selectEffort("ultra");
-    expect(store.effort).toBe("ultra");
+    expect(store.availableEfforts).toEqual(["low", "max", "persistent"]);
     store.applyContextEffort("persistent");
     expect(store.effort).toBe("persistent");
     expect(store.clampEffortForModel("openai/gpt-6.2-sol", "persistent")).toBe("max");
@@ -367,6 +365,24 @@ describe("useModelStore OpenAI effort mapping", () => {
     expect(modelServiceMocks.saveLastModel).toHaveBeenCalledWith(
       "claude_code/claude-opus-5-5",
     );
+  });
+
+  it.each([
+    ["https://api.openai.com/v1", true],
+    ["https://api.openai.com.example.org/v1", false],
+    ["https://example.com/v1", false],
+  ] as const)("gates native persistent reasoning for %s", (endpoint, expected) => {
+    const store = useModelStore();
+    store.applyCustomProviders([{
+      id: "api", name: "Responses", endpoint, apiFormat: "openai_responses", apiKey: "", catalogId: null,
+      models: [{
+        id: "astra", apiModel: "gpt-6.3-astra", name: "Astra", contextLength: 256000,
+        remoteCompactionMode: "disabled", supportsToolLazyLoading: false,
+        supportedReasoningEfforts: ["high"], reasoningParamFormat: "openai_responses_reasoning_effort",
+        serverTools: { webSearch: false }, supportsVision: true,
+      }],
+    }]);
+    expect(store.effortsForModel("custom/api/astra").includes("persistent")).toBe(expected);
   });
 
   it("keeps codex mini limited to medium and high on OpenAI Responses endpoints", () => {

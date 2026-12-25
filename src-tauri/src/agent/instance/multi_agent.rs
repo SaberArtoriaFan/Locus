@@ -18,12 +18,7 @@ const EXPLICIT_DELEGATION_GUIDANCE: &str = "Multi-Agent is disabled. Any earlier
 
 impl AgentInstance {
     pub fn set_multi_agent_enabled(&mut self, enabled: bool) {
-        // Ultra enables Locus delegation for this run only. The session stores
-        // the user's independent toggle so leaving Ultra restores that choice.
-        self.multi_agent_enabled = enabled
-            || (self.effort.as_deref() == Some("ultra")
-                && matches!(self.backend, LlmBackend::OpenAiCodex { .. })
-                && crate::llm::codex_models::supports_ultra(&self.effective_model));
+        self.multi_agent_enabled = enabled;
     }
 
     pub(super) fn explicit_delegation_guidance(&self) -> Option<String> {

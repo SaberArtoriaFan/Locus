@@ -11,10 +11,17 @@ export type NewSessionAgentMode = "remember" | "workspace" | "fixed";
 
 const STANDARD_EFFORTS: readonly EffortLevel[] = ["none", "low", "medium", "high", "xhigh", "max"];
 
-const EFFORT_LEVELS: readonly EffortLevel[] = [...STANDARD_EFFORTS, "ultra", "persistent"];
+const EFFORT_LEVELS: readonly EffortLevel[] = [...STANDARD_EFFORTS, "persistent"];
 
 export function isEffortLevel(value: unknown): value is EffortLevel {
   return typeof value === "string" && (EFFORT_LEVELS as readonly string[]).includes(value);
+}
+
+/** Old preference files contain the retired preset. Only a restored session
+ * carries its delegation choice. New sessions use their own Multi-Agent setting. */
+export function rememberedEffort(value: unknown): EffortLevel | null {
+  if (value === "ultra") return "xhigh";
+  return isEffortLevel(value) ? value : null;
 }
 
 /**
@@ -86,8 +93,12 @@ export function resolveNewSessionModel(input: NewSessionModelInput): ResolvedMod
     agentId ? input.agentPreferences?.[agentId] : undefined,
   ].filter((record): record is { modelId: string; effort: string } => !!record?.modelId?.trim());
   const effortFor = (modelId: string): EffortLevel | null => {
-    const record = records.find((candidate) => candidate.modelId === modelId && isEffortLevel(candidate.effort));
-    return record && isEffortLevel(record.effort) ? record.effort : null;
+    for (const record of records) {
+      if (record.modelId !== modelId) continue;
+      const effort = rememberedEffort(record.effort);
+      if (effort) return effort;
+    }
+    return null;
   };
   const pick = (modelId: string | undefined): ResolvedModelSelection | null => {
     const id = modelId?.trim();

@@ -4,6 +4,7 @@ import { useChatStore } from "../stores/chat";
 import { useChatChangesStore } from "../stores/chatChanges";
 import { useUiStore } from "../stores/ui";
 import { useChatInputSettings } from "../composables/useChatInputSettings";
+import { setSettingValue } from "../composables/useSettingsStore";
 import type { FileDiffPayload, TodoItem, TodoSnapshot } from "../types";
 
 const sessionServiceMocks = vi.hoisted(() => ({
@@ -214,6 +215,21 @@ function deferred<T>() {
 }
 
 describe("chat session panel state", () => {
+  it("seeds each fresh chat from the Multi-Agent preference without changing the active chat", async () => {
+    const key = "agent.newSession.multiAgentEnabled";
+    onTestFinished(() => setSettingValue(key, false));
+    await setSettingValue(key, true);
+    const chat = useChatStore();
+    expect(chat.sessionMultiAgentEnabled).toBe(true);
+    chat.sessionMultiAgentEnabled = false;
+    chat.newChat({ persistSelection: false });
+    expect(chat.sessionMultiAgentEnabled).toBe(true);
+    await setSettingValue(key, false);
+    expect(chat.sessionMultiAgentEnabled).toBe(true);
+    chat.resetWorkspaceScope();
+    expect(chat.sessionMultiAgentEnabled).toBe(false);
+  });
+
   let todoData: Record<string, TodoSnapshot>;
   let undoData: Record<string, ReturnType<typeof makeUndoEntry>[]>;
   let latestCompletedRunIdData: Record<string, string | null>;

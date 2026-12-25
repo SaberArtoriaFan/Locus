@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn codex_presets_only_enable_automatic_delegation_for_ultra() {
+fn legacy_ultra_and_persistent_respect_the_explicit_delegation_toggle() {
     let mut agent = instance();
     agent.effort = Some("ultra".into());
     agent.set_multi_agent_enabled(false);
@@ -15,8 +15,11 @@ fn codex_presets_only_enable_automatic_delegation_for_ultra() {
     };
     agent.effective_model = "openai/gpt-6.3-astra".into();
     agent.set_multi_agent_enabled(false);
-    assert!(agent.multi_agent_enabled);
+    assert!(!agent.multi_agent_enabled);
     agent.effort = Some("persistent".into());
+    assert!(persistent::Turn::for_agent(&agent, Instant::now()).unwrap().is_some());
+    agent.effective_model = "openai/gpt-6-astra".into();
+    assert!(persistent::Turn::for_agent(&agent, Instant::now()).is_err());
     agent.set_multi_agent_enabled(false);
     assert!(!agent.multi_agent_enabled);
     agent.set_multi_agent_enabled(true);
@@ -175,7 +178,9 @@ async fn python_preview_and_api_share_minimal_schema_and_async_usage() {
     assert!(!description.contains("locus."));
     assert!(!description.contains(EXPLICIT_DELEGATION_GUIDANCE));
     let properties = function["parameters"]["properties"].as_object().unwrap();
-    assert_eq!(properties.len(), 4);
+    assert_eq!(properties.len(), 5);
+    assert_eq!(properties["service"]["type"], "boolean");
+    assert_eq!(properties["service"]["default"], false);
     assert!(properties.contains_key("async"));
     assert_eq!(
         function["parameters"]["required"],

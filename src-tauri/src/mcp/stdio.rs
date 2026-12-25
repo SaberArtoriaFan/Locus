@@ -198,7 +198,9 @@ impl StdioMcpClient {
         let cancel_wait = async {
             match cancel {
                 Some(mut rx) => {
-                    let _ = rx.changed().await;
+                    if !*rx.borrow() {
+                        let _ = rx.changed().await;
+                    }
                 }
                 None => std::future::pending::<()>().await,
             }
@@ -213,6 +215,9 @@ impl StdioMcpClient {
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
                         .remove(&id);
+                    let _ = self.notify("notifications/cancelled", Some(serde_json::json!({
+                        "requestId": id, "reason": "Request timed out",
+                    }))).await;
                     Err(format!(
                         "MCP request '{method}' timed out after {}s",
                         timeout.as_secs()

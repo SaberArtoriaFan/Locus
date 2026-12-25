@@ -19,7 +19,7 @@ const MEMORY_FILE: &str = "workspace_selections.json";
 const MAIN_MODEL_MIGRATION_MARKER: &str = ".main_model_selection_migrated";
 const MAX_REMEMBERED_WORKSPACES: usize = 256;
 pub(super) const EFFORT_LEVELS: &[&str] = &[
-    "none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent",
+    "none", "low", "medium", "high", "xhigh", "max", "persistent",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -363,9 +363,8 @@ mod tests {
 
     #[test]
     fn codex_presets_round_trip_without_accepting_wire_values() {
-        for level in ["ultra", "persistent"] {
-            assert_eq!(normalize_effort(level).as_deref(), Some(level));
-        }
+        assert_eq!(normalize_effort("persistent").as_deref(), Some("persistent"));
+        assert_eq!(normalize_effort("ultra"), None);
         assert_eq!(normalize_effort("disabled"), None);
     }
 

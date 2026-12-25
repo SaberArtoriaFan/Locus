@@ -38,6 +38,16 @@ Installed Skills can register their own slash commands, such as `/view` and `/pl
 
 The model selector below the composer groups models by provider: `OpenRouter`, `Claude Subscription`, `Claude Code CLI`, `ChatGPT Subscription`, and `Custom`. When a model supports reasoning effort, an `effort` selector appears next to it with levels such as `No thinking`, `Quick response`, `Balanced thinking`, `Deep reasoning`, and `Maximum reasoning`. Higher levels reason longer and cost more. Default models per scenario are set in Settings > Default Models. See [Model configuration](/en/settings/models).
 
+### Persistent mode
+
+Turn on **Persistent** in the model menu to let the Agent work through a task, check the results, and iterate. This replaces fixed reasoning effort. Click it again to turn it off, or choose a fixed effort directly. **Multi-Agent** controls delegation independently. Older Ultra sessions reopen with a fixed effort and Multi-Agent enabled.
+
+For ChatGPT subscriptions, the option appears when the model catalog advertises support. For GPT-6.3 Astra connected directly to the OpenAI Responses API, Locus uses native persistent reasoning and the hosted clock. Generic compatible endpoints do not automatically get this capability.
+
+For example, try “Check this build every five minutes. Diagnose any failure. Stop when it succeeds or after 30 minutes.” Use **Insert** to wake the Agent during a wait or **Stop** to interrupt the run. **Queue** leaves your message for the next turn.
+
+Keep Locus running. Each turn has up to 24 hours, including waits and retries. The Agent can finish earlier. Long tasks may use substantially more tokens. Reopening a session restores the mode selection. Quitting the app interrupts execution.
+
 ## Sending while the Agent is running
 
 You can keep typing while the Agent works. A message sent mid-run is handled in one of two ways:

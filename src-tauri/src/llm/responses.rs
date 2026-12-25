@@ -11,6 +11,10 @@ use super::openrouter::LlmResponse;
 use super::utf8_stream::Utf8StreamDecoder;
 use crate::session::models::{ChatMessage, ImageData, MessageRole, ToolCallInfo};
 
+pub(crate) fn supports_persistent(base_url: &str, model: &str) -> bool {
+    model == "gpt-6.3-astra" && supports_previous_response_id(base_url)
+}
+
 pub async fn stream_chat<F, G, H>(
     api_key: &str,
     model: &str,
@@ -39,6 +43,9 @@ where
             .connect_timeout(std::time::Duration::from_secs(30)),
     )?;
 
+    if thinking_level == Some("persistent") && !supports_persistent(base_url, model) {
+        return Err("Persistent reasoning requires GPT-6.3 Astra on the OpenAI Responses API.".into());
+    }
     let body = build_request_body_with_metadata(
         model,
         system_prompt,
@@ -206,6 +213,9 @@ where
         ));
     }
 
+    if thinking_level == Some("persistent") && !state.response_completed {
+        return Err("Persistent response ended without a completion event. No partial tools were executed.".into());
+    }
     let tool_calls = collect_tool_calls(state.tool_calls_map)?;
 
     if !tool_calls.is_empty() {
@@ -274,7 +284,12 @@ fn build_request_body_with_metadata(
         body["instructions"] = serde_json::json!(system_prompt);
     }
 
-    if explicit_reasoning_effort.is_some() {
+    let persistent = thinking_level == Some("persistent");
+    if persistent {
+        // Stored continuations repeat the setting and hosted clock, preserving
+        // the original cutoff. A configuration_update would renew the budget.
+        body["reasoning"] = serde_json::json!({"experimental":{"persistent":{"deadline":"24h"}}});
+    } else if explicit_reasoning_effort.is_some() {
         apply_explicit_reasoning_effort(&mut body, explicit_reasoning_effort);
     } else {
         apply_reasoning_effort(&mut body, model, thinking_level);
@@ -284,8 +299,8 @@ fn build_request_body_with_metadata(
         body["max_output_tokens"] = serde_json::json!(max_output_tokens);
     }
 
-    if !tools.is_empty() {
-        let converted: Vec<serde_json::Value> = tools
+    if persistent || !tools.is_empty() {
+        let mut converted: Vec<serde_json::Value> = tools
             .iter()
             .map(|tool| {
                 if let Some(func) = tool.get("function") {
@@ -305,6 +320,9 @@ fn build_request_body_with_metadata(
                 }
             })
             .collect();
+        if persistent && !converted.iter().any(|tool| tool["type"] == "clock") {
+            converted.push(serde_json::json!({"type": "clock"}));
+        }
         body["tools"] = serde_json::json!(converted);
     }
 
@@ -892,6 +910,11 @@ where
         }
         "response.completed" | "response.incomplete" => {
             if let Ok(ev) = serde_json::from_str::<CompletedEvent>(&data_str) {
+                if ev.response.incomplete_details.as_ref()
+                    .is_some_and(|details| details["reason"] == "reasoning_deadline_exceeded")
+                {
+                    return Err("Persistent reasoning deadline reached. Start a new turn to continue.".into());
+                }
                 state.finish_thinking_timing();
                 state.response_id = ev.response.id.filter(|value| !value.is_empty());
                 state.end_turn = ev.response.end_turn;
@@ -1008,6 +1031,7 @@ struct CompletedEvent {
 
 #[derive(Debug, Deserialize)]
 struct CompletedResponse {
+    incomplete_details: Option<serde_json::Value>,
     id: Option<String>,
     usage: Option<ResponseUsage>,
     status: Option<String>,
@@ -1540,6 +1564,32 @@ mod tests {
         .expect("end_turn should parse");
 
         assert_eq!(state.end_turn, Some(false));
+    }
+
+    #[test]
+    fn persistent_preserves_deadline_on_stored_tool_continuation() {
+        let history = [
+            assistant_message("assistant-1", "call tools", Some("resp_prev")),
+            tool_message("tool-1", "call_1", "done"),
+        ];
+        let body = build_request_body("gpt-6.3-astra", "task", &history, &[], Some("persistent"),
+            Some("max"), None, None, true);
+        assert_eq!(body["previous_response_id"], "resp_prev");
+        assert_eq!(body["input"].as_array().unwrap().len(), 1);
+        assert_eq!(body["input"][0]["type"], "function_call_output");
+        assert_eq!(body["reasoning"], serde_json::json!({"experimental":{"persistent":{"deadline":"24h"}}}));
+        assert_eq!(body["tools"], serde_json::json!([{"type":"clock"}]));
+        assert!(super::supports_persistent("https://api.openai.com/v1", "gpt-6.3-astra"));
+        assert!(!super::supports_persistent("https://proxy.example/v1", "gpt-6.3-astra"));
+        assert!(!super::supports_persistent("https://api.openai.com/v1", "gpt-6.2-astra"));
+    }
+
+    #[test]
+    fn persistent_deadline_error_is_not_a_truncated_success() {
+        let mut buffer = String::from("event: response.incomplete\ndata: {\"response\":{\"incomplete_details\":{\"reason\":\"reasoning_deadline_exceeded\"}}}");
+        let err = drain_sse_buffer(&mut buffer, true, false, &mut ResponsesStreamState::new(),
+            &ignore_text, &ignore_text, &ignore_tool).unwrap_err();
+        assert!(err.contains("deadline"));
     }
 
     #[test]

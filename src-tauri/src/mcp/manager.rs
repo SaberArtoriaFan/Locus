@@ -681,6 +681,9 @@ pub(crate) async fn call_tool_raw(
     if let Some((_, context)) = context {
         params["_meta"] = json!({ "locus/knowledge": context });
     }
+    if let Ok(token) = PROGRESS_TOKEN.try_with(Clone::clone) {
+        params["_meta"]["progressToken"] = json!(token);
+    }
     client
         .request_cancellable("tools/call", Some(params), timeout, cancel)
         .await
@@ -770,17 +773,64 @@ pub fn describe_images_as_placeholder(outcome: &McpCallOutcome) -> String {
 
 // ── Server-initiated notifications ──────────────────────────────────────
 
-/// Entry point for notifications observed by any transport's read loop.
-/// tools/list_changed schedules a debounced re-list; everything else is
-/// logged and dropped (the tools-only capability set never subscribes to
-/// resources/prompts).
-pub(crate) fn handle_server_notification(server_id: &str, method: &str, _params: Option<&Value>) {
-    if method == "notifications/tools/list_changed" {
+type Report = crate::async_tasks::TaskProgressReporter;
+type ProgressMap = Mutex<HashMap<String, (String, Report)>>;
+tokio::task_local! { static PROGRESS_TOKEN: String; }
+fn progress_map() -> &'static ProgressMap {
+    static MAP: OnceLock<ProgressMap> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+// A dropped/cancelled future must also release its reporter. Never accept
+// messages from another MCP server, even if it knows the opaque token.
+struct ProgressLease(String);
+impl Drop for ProgressLease {
+    fn drop(&mut self) {
+        progress_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+pub(crate) async fn with_progress<F: std::future::Future>(
+    server: &str, report: Report, request: F,
+) -> F::Output {
+    let lease = ProgressLease(uuid::Uuid::new_v4().to_string());
+    progress_map().lock().unwrap_or_else(|e| e.into_inner())
+        .insert(lease.0.clone(), (server.to_owned(), report));
+    PROGRESS_TOKEN.scope(lease.0.clone(), request).await
+}
+
+/// Dispatch only explicitly registered progress and tool-list updates.
+pub(crate) fn handle_server_notification(server_id: &str, method: &str, params: Option<&Value>) {
+    if method == "notifications/progress" {
+        let Some(params) = params else { return };
+        let Some(token) = params["progressToken"].as_str() else { return };
+        let report = progress_map().lock().unwrap_or_else(|e| e.into_inner())
+            .get(token).filter(|(id, _)| id == server_id).map(|(_, cb)| cb.clone());
+        if let (Some(report), Some(message)) = (report, params["message"].as_str()) {
+            report(message.chars().filter(|c| !c.is_control()).take(160).collect());
+        }
+    } else if method == "notifications/tools/list_changed" {
         eprintln!("[Mcp:{server_id}] tools/list_changed received; scheduling refresh");
         schedule_tools_refresh(server_id.to_string());
     } else {
         eprintln!("[Mcp:{server_id}] notification: {method}");
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn worker_harness_progress_is_scoped_and_released() {
+    let messages = Arc::new(Mutex::new(Vec::new()));
+    let out = messages.clone();
+    let emit = |server, token| handle_server_notification(server, "notifications/progress",
+        Some(&json!({"progressToken":token,"message":"test\r\nstep"})));
+    let token = with_progress("worker", Arc::new(move |s|out.lock().unwrap().push(s)), async {
+        let token = PROGRESS_TOKEN.with(Clone::clone);
+        emit("other", token.clone());
+        emit("worker", token.clone());
+        token
+    }).await;
+    emit("worker", token);
+    assert_eq!(*messages.lock().unwrap(), ["teststep"]);
 }
 
 fn schedule_tools_refresh(server_id: String) {

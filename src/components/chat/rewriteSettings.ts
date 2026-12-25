@@ -73,9 +73,9 @@ export function supportsRewrite(model: ModelOption) {
 export function resolveRewrite(ctx: RewriteContext, settings: RewriteSettings) {
   const model = settings.model || ctx.model;
   const selected = ctx.models.find(m => m.id === model && supportsRewrite(m));
-  // Ultra and Persistent are agent execution presets, not single-call efforts.
+  // Persistent requires the agent loop.
   const levels: EffortLevel[] = (model === ctx.model ? ctx.effortLevels : selected?.supportedEfforts ?? [])
-    .filter(level => level !== "ultra" && level !== "persistent");
+    .filter(level => level !== "persistent");
   const automatic = settings.model ? selected?.defaultEffort : ctx.effort;
   const autoEffort = automatic && levels.includes(automatic) ? automatic : null;
   const effort = settings.effort || autoEffort;

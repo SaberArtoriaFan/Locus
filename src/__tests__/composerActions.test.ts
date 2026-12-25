@@ -40,7 +40,7 @@ async function flush() {
 async function mount() {
   const state = reactive({
     text: "hello 中文 @file", sessionId: "one", model: "openai/gpt-5.4",
-    effort: "high" as EffortLevel, effortLevels: ["low", "high", "ultra", "persistent"] as EffortLevel[],
+    effort: "high" as EffortLevel, effortLevels: ["low", "high", "persistent"] as EffortLevel[],
     models: [
       { id: "openai/gpt-5.4", name: "GPT", provider: "openai_codex", supportedEfforts: ["low", "high"] },
       { id: "claude_code/opus", name: "Opus", provider: "claude_code", supportedEfforts: ["medium", "max"] },

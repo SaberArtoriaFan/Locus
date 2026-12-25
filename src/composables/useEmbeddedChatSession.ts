@@ -11,6 +11,7 @@ import {
   type MaybeRefOrGetter,
 } from "vue";
 import { t } from "../i18n";
+import { useNewSessionSettings } from "./useNewSessionSettings";
 import { normalizeAppError } from "../services/errors";
 import * as sessionService from "../services/session";
 import * as undoService from "../services/undo";
@@ -201,7 +202,7 @@ function setEmbeddedError(state: EmbeddedChatState, message: string | null, noti
   state.errorNotificationHandled = notified;
 }
 
-function createState(key: string): EmbeddedChatState {
+function createState(key: string, isNewSession: boolean): EmbeddedChatState {
   return reactive({
     key,
     sessionId: null,
@@ -214,7 +215,7 @@ function createState(key: string): EmbeddedChatState {
     sessionModelId: null,
     sessionEffort: null,
     sessionFastMode: null,
-    sessionMultiAgentEnabled: false,
+    sessionMultiAgentEnabled: isNewSession && useNewSessionSettings().state.multiAgentEnabled,
     parentSessionId: null,
     loadedSessionType: null,
     latestCompletedRunId: null,
@@ -553,7 +554,7 @@ function sharedEmbeddedChatState(key: string, sessionId?: string | null): Embedd
       : existing;
     return rememberSharedEmbeddedChatState(key, bound);
   }
-  const created = createState(key);
+  const created = createState(key, !normalizedSessionId);
   const bound = normalizedSessionId
     ? bindSharedEmbeddedChatSession(created, normalizedSessionId)
     : created;
@@ -2520,7 +2521,7 @@ export function useEmbeddedChatSession(options: UseEmbeddedChatSessionOptions) {
     // new session detaches only this editor key so the other panes keep their
     // existing transcript and runtime state.
     const key = toValue(options.sessionKey);
-    const fresh = rememberSharedEmbeddedChatState(key, createState(key));
+    const fresh = rememberSharedEmbeddedChatState(key, createState(key, true));
     statesByKey.set(key, fresh);
     replaceActiveState(fresh);
     activeDraft.value.value = "";

@@ -11,8 +11,10 @@ mod codex_patch;
 mod compaction;
 mod dangerous_command;
 mod multi_agent;
+mod persistent;
 mod plan_policy;
 mod plugin_context;
+mod worker_harness;
 mod prompt_context;
 mod read_file;
 mod subagent_contract;
@@ -5007,6 +5009,11 @@ impl AgentInstance {
         if self.uses_codex_protocol() {
             return true;
         }
+        // The public Persistent API uses stored responses. A Codex compact
+        // request would send the subscription-only "disabled" effort.
+        if self.effort.as_deref() == Some("persistent") {
+            return false;
+        }
         match &self.backend {
             LlmBackend::OpenAiCodex { .. } => true,
             LlmBackend::Custom {
@@ -8908,6 +8915,7 @@ impl AgentInstance {
                         let system_prompt = system_parts.join("\n\n");
                         let response_request_metadata = if *remote_compaction_mode
                             == crate::commands::RemoteCompactionMode::CodexV2
+                            && self.effort.as_deref() != Some("persistent")
                         {
                             Some(store.get_response_request_metadata(&self.session_id)?)
                         } else {
@@ -10988,6 +10996,7 @@ impl AgentInstance {
             return Ok(String::new());
         }
 
+        let mut persistent_turn = persistent::Turn::for_agent(self, run_started_at)?;
         let user_text_started_at = Instant::now();
         let actual_user_text: String;
         if internal_system_reminder.is_some() {
@@ -11311,6 +11320,9 @@ impl AgentInstance {
                 return Ok(String::new());
             }
 
+            if let Some(turn) = &persistent_turn {
+                turn.check()?;
+            }
             let native_continuation = codex_turn_state.as_ref()
                 .is_some_and(codex::TurnState::has_steering_continuation);
             if iteration > 1 {
@@ -11320,6 +11332,11 @@ impl AgentInstance {
                     &mut prompt_prefix_cache_policy,
                 )
                 .await?;
+            }
+            if !native_continuation && iteration > 1 {
+                if let Some(turn) = &mut persistent_turn {
+                    turn.remind(store, &self.session_id)?;
+                }
             }
             let injected_async_notifications = if native_continuation { 0 } else {
                 self.persist_async_notifications(app_handle, store)?
@@ -11348,19 +11365,25 @@ impl AgentInstance {
                 if !prompt_parts.knowledge_prompt.is_empty() {
                     parts.push(prompt_parts.knowledge_prompt.as_str());
                 }
+                if let Some(turn) = &persistent_turn {
+                    parts.push(&turn.instructions);
+                }
                 parts
             };
             let runtime_context_limits = self.context_limits();
             let ctx_limit = runtime_context_limits.effective_context_window;
             let prepared_messages = compact::prepare_messages_for_llm(&messages);
             let active_skill_tool_names = self.active_skill_tool_names(&selected_skill_tool_names);
-            let prepared_tools = self
+            let mut prepared_tools = self
                 .prepare_request_tools(
                     lazy_tool_renderer,
                     dynamic_tool_loading_mode,
                     &selected_skill_tool_names,
                 )
                 .await;
+            if persistent_turn.is_some() {
+                prepared_tools.api_tools.push(persistent::Turn::sleep_tool());
+            }
             let api_tools = &prepared_tools.api_tools;
             let tool_search_description = prepared_tools.tool_search_description.as_deref();
             let estimated_input_tokens =
@@ -11506,6 +11529,9 @@ impl AgentInstance {
             let mut needs_reactive_compact = false;
 
             for llm_attempt in 0..=LLM_RETRIES {
+                if let Some(turn) = &persistent_turn {
+                    turn.check()?;
+                }
                 let attempt_number = llm_attempt + 1;
                 let llm_call_started_at = Instant::now();
                 eprintln!(
@@ -11667,6 +11693,9 @@ impl AgentInstance {
                         },
                     ) => Some(result),
                     _ = cancel_rx.changed() => None,
+                    _ = persistent::Turn::expiration(persistent_turn.as_ref()), if persistent_turn.is_some() => {
+                        return Err(persistent::EXPIRED.into());
+                    }
                 };
 
                 match result {
@@ -12379,6 +12408,32 @@ impl AgentInstance {
                     !blocked_results.contains_key(&tc.id) && effective_name(tc) != "subagent"
                 });
                 let mut precompleted_results: HashMap<String, CompletedToolResult> = HashMap::new();
+                // Wait outside the workspace lock. Reuse normal result streaming,
+                // persistence and steering without running a registry tool.
+                for (tc, args) in &prepared {
+                    if tc.name != persistent::SLEEP {
+                        continue;
+                    }
+                    let result = match &persistent_turn {
+                        None => persistent::error("Persistent mode is off."),
+                        Some(_) if prepared.len() != 1 => persistent::error("Call persistent_sleep alone."),
+                        Some(turn) => {
+                            let queue = app_handle.state::<crate::PendingInputQueueHandle>();
+                            let tasks = app_handle.state::<Arc<crate::async_tasks::AsyncTaskManager>>();
+                            turn.sleep(args, self.cancel_waiter(), || {
+                                run_steering.has_ready(false)
+                                    || tasks.has_notifications(&self.session_id)
+                                    || queue.lock().map_or(true, |q| q.has_immediate(&self.session_id, &run_id))
+                            }).await
+                        }
+                    };
+                    let stored_output = self.stream_completed_tool_result(
+                        app_handle, store, &run_id, tc, &result,
+                    );
+                    precompleted_results.insert(tc.id.clone(), CompletedToolResult {
+                        executed: result, stored_output,
+                    });
+                }
                 if has_foreground_subagent_phase {
                     eprintln!(
                         "[Agent {}] executing writable foreground subagent phase before local siblings session={} run={}",
@@ -12531,6 +12586,13 @@ impl AgentInstance {
                     }
                 }
 
+                // Approval dialogs may have stayed open past the deadline.
+                if persistent_turn.as_ref().is_some_and(|turn| turn.check().is_err()) {
+                    for (tc, _) in &prepared {
+                        blocked_results.entry(tc.id.clone())
+                            .or_insert_with(|| persistent::error(persistent::EXPIRED));
+                    }
+                }
                 let has_pending_mutation = self.session_undo_enabled && prepared.iter().any(|(tc, args)| {
                     !blocked_results.contains_key(&tc.id)
                         && !precompleted_results.contains_key(&tc.id)
@@ -15594,7 +15656,11 @@ impl AgentInstance {
                     );
                 }
             });
-            let result = if tool_name == "subagent" {
+            let result = if tool_name == worker_harness::WIRE {
+                // Let MCP forward cancellation to the active desktop call before
+                // the task manager publishes its terminal event.
+                Box::pin(executor.run_worker(&app_handle, args.clone(), progress)).await
+            } else if tool_name == "subagent" {
                 tokio::select! {
                     result = executor.execute_subagent(&app_handle, &store, &args, &tool_call_id, &run_id) => result,
                     _ = cancel_rx.changed() => AgentInstance::interrupted_tool_result(),
@@ -16204,6 +16270,31 @@ impl AgentInstance {
             }
         }
 
+        if worker_harness::candidate(&tc.name, args) {
+            match self.worker_route(args).await {
+                Err(output) => return ExecutedToolResult::from_tool_result(ToolResult { output, is_error: true }),
+                Ok(worker_harness::Route::Native(native)) => {
+                    // Resolve through the normal native permission, depth, plan
+                    // and task checks. An MCP approval never grants subagent use.
+                    let mut target = tc.clone();
+                    target.name = "subagent".into();
+                    target.arguments = native.to_string();
+                    return Box::pin(self.execute_single_tool(
+                        app_handle, store, &target, &native, run_id, assistant_message_id,
+                        mode, active_skill_tool_names, false,
+                    )).await;
+                }
+                Ok(worker_harness::Route::Worker) => {
+                    if args["background"] == true || args["executor"] == "auto" {
+                        return self.start_async_tool(
+                            app_handle, store, tc, args, run_id, assistant_message_id,
+                            crate::async_tasks::AsyncMode::Notify,
+                        ).await;
+                    }
+                    return Box::pin(self.run_worker(app_handle, args.clone(), Arc::new(|_| {}))).await;
+                }
+            }
+        }
         if crate::async_tasks::supports_async_mode(&tc.name) {
             let async_mode =
                 match crate::async_tasks::AsyncMode::parse(args) {

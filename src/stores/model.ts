@@ -3,7 +3,7 @@ import { additionalModels, protocolModelId } from '@locus/server-client';
 import { defineStore } from "pinia";
 import { useAuthStore } from "./auth";
 import { pickPreferredModelId } from "./modelSelection";
-import { clampEffortToLevels, isEffortLevel } from "./newSessionSelection";
+import { clampEffortToLevels, isEffortLevel, rememberedEffort } from "./newSessionSelection";
 import * as modelService from "../services/model";
 import { claudeCodeModelCatalogScope } from "../services/claudeConnection";
 import {
@@ -203,6 +203,18 @@ function normalizeCustomReasoningEfforts(values?: EffortLevel[] | null): EffortL
   return normalized.length > 0 ? normalized : [...customDefaultReasoningEfforts];
 }
 
+function customModelEfforts(provider: CustomProvider, model: CustomProviderModel): EffortLevel[] {
+  if (model.reasoningParamFormat === "none") return [];
+  const levels = normalizeCustomReasoningEfforts(model.supportedReasoningEfforts);
+  if (provider.apiFormat !== "openai_responses" || model.apiModel !== "gpt-6.3-astra") return levels;
+  if (model.codexTransport) return [...levels, "persistent"];
+  if (model.reasoningParamFormat && model.reasoningParamFormat !== "openai_responses_reasoning_effort") return levels;
+  try {
+    if (new URL(provider.endpoint).hostname === "api.openai.com") return [...levels, "persistent"];
+  } catch { /* Incomplete endpoint in the settings editor. */ }
+  return levels;
+}
+
 function isSameEffortList(a: EffortLevel[], b: EffortLevel[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
@@ -339,10 +351,7 @@ export const useModelStore = defineStore("model", () => {
         name: customModelDisplayName(provider, model),
         provider: "custom" as const,
         contextWindow: model.contextLength || undefined,
-        supportedEfforts:
-          model.reasoningParamFormat === "none"
-            ? []
-            : normalizeCustomReasoningEfforts(model.supportedReasoningEfforts),
+        supportedEfforts: customModelEfforts(provider, model),
         customProviderId: provider.id,
         customProviderName: provider.name,
         customModelName: model.name || provider.name,
@@ -453,8 +462,7 @@ export const useModelStore = defineStore("model", () => {
     if (modelId.startsWith("custom/")) {
       const custom = findCustomModel(modelId);
       if (!custom) return { levels: [], known: false };
-      if (custom.model.reasoningParamFormat === "none") return { levels: [], known: true };
-      return { levels: normalizeCustomReasoningEfforts(custom.model.supportedReasoningEfforts), known: true };
+      return { levels: customModelEfforts(custom.provider, custom.model), known: true };
     }
     const catalogEfforts = allModels.value.find((model) => model.id === modelId)?.supportedEfforts ?? [];
     if (catalogEfforts.length > 0) return { levels: catalogEfforts, known: true };
@@ -577,8 +585,8 @@ export const useModelStore = defineStore("model", () => {
   async function loadLastEffort() {
     effortPersistenceReady = false;
     try {
-      const saved = await modelService.getLastEffort();
-      if (isEffortLevel(saved)) {
+      const saved = rememberedEffort(await modelService.getLastEffort());
+      if (saved) {
         hasUserDefaultEffort.value = true;
         defaultEffort.value = saved;
         effort.value = clampEffortForSelectedModel(saved);
@@ -699,9 +707,7 @@ export const useModelStore = defineStore("model", () => {
     ) {
       selectedModelId.value = preference.modelId;
     }
-    const requestedEffort = preference && isEffortLevel(preference.effort)
-      ? preference.effort
-      : fallbackEffort;
+    const requestedEffort = rememberedEffort(preference?.effort) ?? fallbackEffort;
     if (preference) hasUserDefaultEffort.value = true;
     // The default is the user's preference; only the live effort is fitted to
     // the model, so a limited model never overwrites the saved default.

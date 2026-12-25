@@ -113,6 +113,11 @@ impl PendingInputQueue {
         input
     }
 
+    pub(crate) fn has_immediate(&self, session_id: &str, run_id: &str) -> bool {
+        self.inputs.get(&(session_id.to_string(), run_id.to_string()))
+            .is_some_and(|input| input.status == STATUS_QUEUED && input.delivery == DELIVERY_IMMEDIATE)
+    }
+
     pub fn claim_immediate(&mut self, session_id: &str, run_id: &str) -> Vec<PendingSessionInput> {
         let key = (session_id.to_string(), run_id.to_string());
         match self.inputs.remove(&key) {
@@ -554,12 +559,16 @@ mod tests {
         let mut queue = PendingInputQueue::default();
         let first = queue.queue_input(request("run-1", "group-a", "first"));
 
+        assert!(!queue.has_immediate("session-1", "run-1"));
         assert!(queue.claim_immediate("session-1", "run-1").is_empty());
         let promoted = queue
             .promote_to_immediate("session-1", "run-1", Some(&first.id))
             .expect("promote queued input");
         assert_eq!(promoted.delivery, DELIVERY_IMMEDIATE);
+        assert!(queue.has_immediate("session-1", "run-1"));
+        assert!(!queue.has_immediate("session-1", "run-2"));
         let claimed = queue.claim_immediate("session-1", "run-1");
+        assert!(!queue.has_immediate("session-1", "run-1"));
         assert_eq!(claimed.len(), 1);
         assert_eq!(claimed[0].id, first.id);
     }

@@ -53,6 +53,7 @@ import { prefetchMessagePathStatuses } from "../composables/markdownPathStatusPr
 import { useKnowledgeAccessMode } from "../composables/useKnowledgeAccessMode";
 import { useChatInputSettings } from "../composables/useChatInputSettings";
 import { applyNewSessionSelection } from "../composables/newSessionSelection";
+import { useNewSessionSettings } from "../composables/useNewSessionSettings";
 import { isToolCollapseTraceEnabled, logToolCollapseTrace, previewTraceText } from "../services/toolCollapseTrace";
 import type {
   SessionSummary, SessionDetail, ChatMessage, TokenUsage, ClaudeCodePhase,
@@ -418,7 +419,8 @@ export const useChatStore = defineStore("chat", () => {
   const sessionAgentId = ref<string | null>(null);
   const sessionEffort = ref<EffortLevel | null>(null);
   const sessionFastMode = ref<boolean | null>(null);
-  const sessionMultiAgentEnabled = ref(false);
+  const { state: newSessionSettings } = useNewSessionSettings();
+  const sessionMultiAgentEnabled = ref(newSessionSettings.multiAgentEnabled);
   const toolPermissionMode = ref<ToolPermissionMode>("auto");
   const sessionAgentLocked = computed(() => !!activeSessionId.value && !!sessionAgentId.value);
   const canResumeInterrupted = computed(() => {
@@ -2631,7 +2633,7 @@ export const useChatStore = defineStore("chat", () => {
     sessionAgentId.value = null;
     sessionEffort.value = null;
     sessionFastMode.value = null;
-    sessionMultiAgentEnabled.value = false;
+    sessionMultiAgentEnabled.value = newSessionSettings.multiAgentEnabled;
     sessionHistoryHasMore.value = false;
     sessionHistoryOldestRowId.value = null;
     sessionHistoryLoading.value = false;
@@ -2689,7 +2691,7 @@ export const useChatStore = defineStore("chat", () => {
     sessionAgentId.value = null;
     sessionEffort.value = null;
     sessionFastMode.value = null;
-    sessionMultiAgentEnabled.value = false;
+    sessionMultiAgentEnabled.value = newSessionSettings.multiAgentEnabled;
     useAgentStore().resetToDefault();
     applyNewSessionSelection();
     const chatChangesStore = useChatChangesStore();
